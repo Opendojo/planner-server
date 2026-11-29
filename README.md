@@ -1,0 +1,446 @@
+# Planner Server
+
+**planner-server** is a secure, standards-first HTTP API server that stores
+**planned tasks** and exposes them to a separate front-end application.
+
+> **Status: design scaffold.** This repository currently contains the
+> project documentation; the code will be implemented **test-first**,
+> following the structure and binding rules in [AGENTS.md](AGENTS.md).
+> Sections marked `TODO` are the remaining decisions for the maintainer to
+> fill in.
+
+- **No front-end** — a separate project consumes this API.
+- **Storage** — a single Apache Parquet file queried through DuckDB
+  (default), swappable to PostgreSQL by changing one configuration value.
+- **Security by default** — API-key authentication (RFC 6750 Bearer),
+  mandatory TLS 1.3, strict input validation, rate limiting, ETag-based
+  optimistic concurrency, audit logging.
+
+## Table of contents
+
+- [Planner Server](#planner-server)
+  - [Table of contents](#table-of-contents)
+  - [Architecture](#architecture)
+  - [Standards \& compliance](#standards--compliance)
+  - [Data model](#data-model)
+    - [Task fields](#task-fields)
+    - [Status vocabulary](#status-vocabulary)
+  - [API overview](#api-overview)
+  - [Storage](#storage)
+  - [Security](#security)
+  - [Installation](#installation)
+  - [Usage](#usage)
+  - [Development](#development)
+  - [Contributing](#contributing)
+  - [License](#license)
+  - [Related documents](#related-documents)
+
+## Architecture
+
+The project is a single Cargo **package** (library + binary) organized as a
+**module tree** — one module per concern, using the modern `foo.rs` + `foo/`
+directory layout (binding rules: [AGENTS.md §6](AGENTS.md#6-architecture-rules)):
+
+```
+src/main.rs                 service: CLI, config, TLS, wiring, serve (no business logic)
+src/lib.rs                  crate root: `pub mod domain, store, api, config`
+├── src/domain.rs           pure business core (no I/O, no async)
+│   └── src/domain/  task  status  id  time  validate  error
+├── src/store.rs            TaskStore trait + backends
+│   └── src/store/   backend  schema  duckdb  postgres  mapping  error
+├── src/api.rs              HTTP: routes, auth, rate limit, JSON:API, errors, OpenAPI
+│   ├── src/api/  router  auth  rate_limit  jsonapi  error  openapi
+│   └── src/api/handlers.rs → src/api/handlers/  tasks  health
+└── src/config.rs           env parsing, key files, typed config
+    └── src/config/  server  env  keys
+```
+
+| Module | Responsibility |
+|---|---|
+| `domain` (`src/domain.rs`) | The `Task` model, status vocabulary + transition rules, validation, IDs, time rules. **Pure Rust — no I/O, no async, no frameworks.** |
+| `store` (`src/store.rs`) | Async `TaskStore` trait; DuckDB + Parquet backend (default); PostgreSQL backend (cargo feature, stub for now). |
+| `api` (`src/api.rs`) | HTTP layer: JSON:API resource envelope, Bearer auth, rate limiting, error mapping, OpenAPI document. |
+| `config` (`src/config.rs`) | Typed configuration from environment variables / files; API-key storage; secret handling. |
+| `main.rs` | Process entry only: config loading, TLS termination, composition, graceful shutdown, CLI (`keys`, `openapi`). No business logic. |
+
+> **Layout decision:** one package with a module tree rather than a
+> workspace of crates — one `Cargo.toml`, one build. The one-way module
+> dependency rule is enforced in review (AGENTS.md §6); `src/lib.rs`
+> exists so the integration tests in `tests/` can import the modules
+> directly.
+
+## Standards & compliance
+
+This project builds on published standards instead of inventing conventions.
+Normative keywords (MUST, SHOULD, …) follow **BCP 14** (RFC 2119, RFC 8174).
+The same list, plus the binding rules for implementation, is in
+[AGENTS.md §8](AGENTS.md#8-standards-normative).
+
+| Standard | Reference | Used for |
+|---|---|---|
+| JSON | [RFC 8259] | all request/response bodies |
+| HTTP semantics | [RFC 9110] | methods, status codes, `ETag`/`If-Match` preconditions, `Retry-After` |
+| HTTP/1.1 | [RFC 9112] | transport (HTTP/2 per RFC 9113 where negotiated) |
+| TLS 1.3 | [RFC 8446] | mandatory transport encryption |
+| JSON:API | [JSON:API v1.1] | resource envelope (`data`/`attributes`/`links`), error objects, page pagination; media type `application/vnd.api+json` |
+| OpenAPI | [OpenAPI 3.2] | machine-readable public contract, maintained in `openapi/` |
+| Problem Details | [RFC 9457] | error model: `type` URI, `title`, `status`, `detail`, `instance` |
+| UUIDs | [RFC 9562] (obsoletes RFC 4122), version 7 | time-ordered task identifiers |
+| Date/Time | [RFC 3339] | all timestamps (UTC, `Z` suffix) |
+| iCalendar — `VTODO` | [RFC 5545] §3.8.1.11, as redefined by [RFC 10051] §11.2 | the task **status** vocabulary |
+| Task Extensions to iCalendar | [RFC 10051] (Oct 2026) | `SUBSTATE`, `REASON`, `ESTIMATED-DURATION`, task status lifecycle |
+| OAuth 2.0 / Bearer tokens | [RFC 6749] / [RFC 6750] | API-key authentication |
+| OAuth 2.0 security BCP | [RFC 8725] | key storage / handling rules |
+| JSON Patch | [RFC 6902] | partial updates (`application/json-patch+json`) |
+| JSON Merge Patch | [RFC 7386] | partial updates (alternative media type) |
+| Sunset | [RFC 8594] | API version deprecation |
+| Apache Parquet | [Parquet spec] | on-disk storage format |
+| SQL | ISO/IEC 9075 | PostgreSQL-compatible access layer |
+| Changelog | Keep a Changelog 1.1.0 + SemVer 2.0.0 | `CHANGELOG.md` format; versioning must match `Cargo.toml` |
+
+[JSON:API v1.1]: https://jsonapi.org/format/
+[OpenAPI 3.2]: https://spec.openapis.org/oas/v3.2.html (3.2.1, 2026-09)
+[Parquet spec]: https://parquet.apache.org/docs/
+
+> **Why iCalendar for a task API?** RFC 5545 (iCalendar) defines `VTODO` —
+> the IETF's standard structured task — with a controlled `STATUS`
+> vocabulary (`NEEDS-ACTION`, `IN-PROCESS`, `COMPLETED`, `CANCELLED`).
+> **RFC 10051, “Task Extensions to iCalendar”** (October 2026) extends
+> `VTODO` for real project/process use: the statuses `PENDING` and
+> `FAILED`, a `SUBSTATE` qualifier (`OK` / `ERROR` / `SUSPENDED`), a
+> `REASON` URI, `ESTIMATED-DURATION`, and date-stamped status history
+> (the `VSTATUS` component). Planner adopts this status model 1:1 into JSON
+> and adds two team-specific extensions (`CHECKED`, `ACTED`).
+
+## Data model
+
+### Task fields
+
+| Field | Type | Required | Standard analogue | Notes |
+|---|---|---|---|---|
+| `id` | UUIDv7 string | server | RFC 9562 | generated server-side, time-ordered |
+| `title` | string, 1–200 chars | ✅ | `VTODO SUMMARY` | not blank |
+| `description` | string ≤ 20 000 chars | — | `VTODO DESCRIPTION` | plain text |
+| `assignee` | string | — | `VTODO ORGANIZER` / `ATTENDEE` | free-form name; TODO: reference model when accounts land |
+| `status` | enum, see below | ✅ (default `PENDING`) | RFC 5545 / 10051 `STATUS` | controlled vocabulary |
+| `substate` | `OK` \| `ERROR` \| `SUSPENDED` | — (default `OK`) | RFC 10051 `SUBSTATE` | qualifier, e.g. blocked / suspended mid-work |
+| `reason` | URI or string | — | RFC 10051 `REASON` | expected when substate is `ERROR` / `SUSPENDED` |
+| `priority` | integer 1–9 | — (default 5) | `VTODO PRIORITY` | 1 = most urgent, 5 = medium, 9 = low |
+| `due` | RFC 3339 date-time | — | `VTODO DUE` | UTC |
+| `estimated_duration` | ISO 8601 duration | — | RFC 10051 `ESTIMATED-DURATION` | e.g. `PT2H` |
+| `version` | integer ≥ 1 | server | `ETag` (RFC 9110) | optimistic concurrency |
+| `created_at` / `updated_at` / `completed_at` | RFC 3339 | server | `CREATED` / `LAST-MODIFIED` / `COMPLETED` | UTC |
+
+Not every field is mandatory: only `title` (and `status`, defaulted
+server-side) are required on create.
+
+### Status vocabulary
+
+Standard values (RFC 5545, as redefined by RFC 10051) plus planner
+extensions. Wire values are case-insensitive iCalendar tokens; JSON uses the
+canonical uppercase form.
+
+| Status | Source | Meaning |
+|---|---|---|
+| `PENDING` | RFC 10051 — **default for new tasks** | created, accepted, not yet planned / started |
+| `NEEDS-ACTION` | RFC 5545 | planned: scheduled, waiting to start |
+| `IN-PROCESS` | RFC 5545 | actively in progress |
+| `COMPLETED` | RFC 5545 | done |
+| `CANCELLED` | RFC 5545 | will not be done |
+| `FAILED` | RFC 10051 | cannot be completed; needs follow-up |
+| `CHECKED` | **planner extension** | output verified by a reviewer |
+| `ACTED` | **planner extension** | the task's resulting action was dispatched; terminal |
+
+> Extension values follow the iCalendar extension pattern: they MUST be
+> registered in the OpenAPI document and in AGENTS.md §7 before use, and
+> MUST NOT collide with IANA-registered values.
+
+**Transition graph (proposed — TODO: confirm the final graph):**
+
+```
+PENDING → NEEDS-ACTION → IN-PROCESS → COMPLETED → CHECKED → ACTED (terminal)
+    │           │              │             │
+    ↓           ↓              ↓             ↓
+CANCELLED    CANCELLED      FAILED ←───────┘ (reopen: back to NEEDS-ACTION)
+```
+
+Rules: only the edges above are legal; entering `COMPLETED` or `FAILED` MUST
+set `completed_at`; any transition MAY carry a `reason` (RFC 10051);
+`ACTED` is terminal.
+
+## API overview
+
+The API is versioned under **`/api/v1`**. The machine-readable contract is
+`openapi/planner.openapi.yaml` (OpenAPI 3.2), also served at
+`GET /api/v1/openapi.json`; it is the **source of truth** — the table below
+is a human preview.
+
+| Method | Path | Auth | Description |
+|---|---|---|---|
+| `GET` | `/healthz` | no | liveness probe |
+| `GET` | `/readyz` | no | readiness probe (storage reachable) |
+| `GET` | `/api/v1/tasks` | ✅ | list: `?status=`, `?assignee=`, `?page[number]=`, `?page[size]=`, `?sort=` |
+| `POST` | `/api/v1/tasks` | ✅ | create → `201` + `Location` |
+| `GET` | `/api/v1/tasks/{id}` | ✅ | single task; response carries `ETag` |
+| `PATCH` | `/api/v1/tasks/{id}` | ✅ | partial update; `If-Match` **required**; status changes validated against the graph |
+| `DELETE` | `/api/v1/tasks/{id}` | ✅ | `If-Match` required → `204` |
+| `GET` | `/api/v1/openapi.json` | no | OpenAPI document |
+
+**Create a task:**
+
+```bash
+curl -X POST http://localhost:8080/api/v1/tasks \
+  -H "Authorization: Bearer $PLANNER_API_KEY" \
+  -H "Content-Type: application/vnd.api+json" \
+  -H "Accept: application/vnd.api+json" \
+  -d '{
+    "data": {
+      "type": "tasks",
+      "attributes": {
+        "title": "Rotate staging TLS certificates",
+        "assignee": "scips",
+        "status": "NEEDS-ACTION",
+        "due": "2026-12-01T09:00:00Z",
+        "priority": 2
+      }
+    }
+  }'
+```
+
+```http
+HTTP/1.1 201 Created
+Location: /api/v1/tasks/0198f3c2-e7a1-7d3c-9f2a-1b2c3d4e5f60
+Content-Type: application/vnd.api+json
+
+{
+  "data": {
+    "type": "tasks",
+    "id": "0198f3c2-e7a1-7d3c-9f2a-1b2c3d4e5f60",
+    "attributes": {
+      "title": "Rotate staging TLS certificates",
+      "description": null,
+      "assignee": "scips",
+      "status": "NEEDS-ACTION",
+      "substate": "OK",
+      "priority": 2,
+      "due": "2026-12-01T09:00:00Z",
+      "estimated_duration": null,
+      "version": 1,
+      "created_at": "2026-11-28T15:02:11Z",
+      "updated_at": "2026-11-28T15:02:11Z",
+      "completed_at": null
+    },
+    "links": { "self": "/api/v1/tasks/0198f3c2-e7a1-7d3c-9f2a-1b2c3d4e5f60" }
+  }
+}
+```
+
+**Errors** are JSON:API error objects whose members follow RFC 9457
+(problem details): `type` is a URI, `title` a short human sentence,
+`detail` the specifics, `status` the HTTP status as a string.
+
+```json
+{ "errors": [ {
+  "type": "https://planner.example.com/errors/etag-mismatch",
+  "status": "412",
+  "code": "conflict/etag-mismatch",
+  "title": "ETag mismatch",
+  "detail": "If-Match does not match the current resource version. Re-fetch and retry."
+} ] }
+```
+
+| Status code | Meaning |
+|---|---|
+| `201` / `200` / `204` | created / updated / deleted |
+| `400` | malformed body, invalid value, unknown field, missing `If-Match` |
+| `401` | missing or invalid API key |
+| `403` | key lacks the required scope |
+| `404` | unknown task id |
+| `409` | illegal status transition |
+| `412` | `If-Match` does not match the current `ETag` |
+| `429` | rate limit exceeded (plus `Retry-After`) |
+| `5xx` | unexpected — the body never contains stack traces, paths, or SQL |
+
+## Storage
+
+Default backend: **DuckDB** (embedded, in-process) over a single
+**Apache Parquet** file:
+
+- File: `$PLANNER_DATA_DIR/tasks.parquet` (default `./data/`)
+- `data/` is git-ignored; a backup is a plain file copy (runbook: TODO)
+
+All backends implement one async `TaskStore` trait (`store` module), so
+switching storage is a **configuration change, not a code change**:
+
+```
+PLANNER_STORAGE_BACKEND=postgres      # default: duckdb
+PLANNER_POSTGRES_DSN=postgres://user:pass@host:5432/planner
+```
+
+The column layout is deliberately SQL-compatible so the two backends stay in
+lockstep (single source of truth: `src/store/schema.rs`):
+
+| Column | Parquet | PostgreSQL |
+|---|---|---|
+| `id` | `BYTEA(16)` | `uuid` |
+| `title` | `VARCHAR` | `text` |
+| `description` | `VARCHAR` | `text` |
+| `assignee` | `VARCHAR` | `text` |
+| `status` | `VARCHAR` (CHECK) | `text` (CHECK) |
+| `substate` | `VARCHAR` (CHECK) | `text` (CHECK) |
+| `reason` | `VARCHAR` | `text` |
+| `priority` | `INTEGER` | `smallint` |
+| `due` | `TIMESTAMP` (UTC) | `timestamptz` |
+| `estimated_duration` | `VARCHAR` (ISO 8601) | `interval` (TODO: confirm) |
+| `version` | `BIGINT` | `bigint` |
+| `created_at` / `updated_at` / `completed_at` | `TIMESTAMP` (UTC) | `timestamptz` |
+
+A shared **contract test suite** runs against every backend — this is what
+guarantees the switch stays safe (see [AGENTS.md §12](AGENTS.md#12-testing-policy-tdd)).
+
+> **TODO:** v1 write strategy — proposal: whole-file rewrite inside a
+> DuckDB transaction (temp file + atomic rename). Add a compaction /
+> rotation policy when the file grows; decide by ADR.
+
+## Security
+
+Threat model: a team-internal service reachable on a network.
+
+- **Authentication** — static API keys as `Authorization: Bearer` tokens
+  (RFC 6750). Keys look like `planner_…base64url(32+ bytes)`; generated
+  with `planner-server keys generate`, **shown once**, stored **hashed
+  only** (SHA-256 + pepper, constant-time compare) — per RFC 8725 guidance.
+  TODO: scopes (proposal: `read` / `write`).
+- **Transport** — TLS 1.3 (RFC 8446) via rustls is mandatory. Plaintext
+  works only with `PLANNER_INSECURE_PLAIN=1` (dev escape hatch; refused in
+  production and logged loudly).
+- **Validation** — all inputs validated in the `domain` module (lengths,
+  controlled vocabularies, RFC 3339 dates); unknown JSON fields are
+  rejected (`deny_unknown_fields`).
+- **Concurrency** — every write requires a matching `If-Match` (ETag,
+  RFC 9110); a `version` column guards storage-level races.
+- **Rate limiting** — per-key token bucket (proposal: 50 rps, burst 100 —
+  TODO); `429` + `Retry-After` on excess.
+- **Error hygiene** — error bodies expose no stack traces, file paths, or
+  SQL (see the error mapping in [AGENTS.md §11](AGENTS.md#11-security-rules)).
+- **Secrets** — configuration via environment variables or a `0600` key
+  file; a redaction layer guarantees keys never reach logs.
+- **Audit** — every mutating request appends a structured JSON event to
+  `$PLANNER_DATA_DIR/audit.jsonl`: timestamp, key name, method, path, task
+  id, old → new status, outcome.
+- **Supply chain** — `Cargo.lock` is committed; `cargo audit` +
+  `cargo deny` run in CI; new dependencies require justification
+  ([AGENTS.md §13](AGENTS.md#13-code-style)).
+
+**OWASP API Security Top 10 (2023) mapping:**
+
+| Risk | Control |
+|---|---|
+| API1 broken authentication | API keys, hashed storage, scopes, TLS |
+| API2 broken object authorization | single-tenant per key (TODO: multi-tenant model) |
+| API3 broken resource consumption | per-key rate limiting |
+| API5 improper asset exposure | strict serializers — only declared fields |
+| API8 security misconfiguration | TLS required, secure headers, unknown fields rejected |
+| API10 insecure design | TDD + ADRs + contract tests |
+
+## Installation
+
+**Prerequisites**
+
+- Rust **≥ 1.99** with `rustup`. The repository ships a `rust-toolchain.toml`
+  (channel `1.99.x`), so rustup picks the exact toolchain automatically.
+- **No system packages** — DuckDB links in as a Rust crate.
+
+**Build & run**
+
+```bash
+cargo run -p planner-server        # development
+cargo build --release              # → target/release/planner-server
+```
+
+**Configuration** (environment variables):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PLANNER_ADDR` | `127.0.0.1:8080` | bind address |
+| `PLANNER_TLS_CERT` / `PLANNER_TLS_KEY` | — | PEM paths; required unless `PLANNER_INSECURE_PLAIN=1` |
+| `PLANNER_STORAGE_BACKEND` | `duckdb` | `duckdb` or `postgres` |
+| `PLANNER_DATA_DIR` | `./data` | parquet + audit file location |
+| `PLANNER_POSTGRES_DSN` | — | only when backend = `postgres` |
+| `PLANNER_API_KEYS_FILE` | `./config/keys.json` | hashed keys, mode `0600` |
+| `PLANNER_RATE_LIMIT_RPS` | `50` | per-key sustained rate |
+| `RUST_LOG` | `info` | log level |
+
+**First run**
+
+```bash
+mkdir -p data config
+target/release/planner-server keys generate --name=dev   # prints the key ONCE
+export PLANNER_API_KEY=planner_…
+target/release/planner-server
+```
+
+## Usage
+
+A minimal session (key from the first run above):
+
+```bash
+# create
+curl -s -X POST localhost:8080/api/v1/tasks \
+  -H "Authorization: Bearer $PLANNER_API_KEY" \
+  -H "Content-Type: application/vnd.api+json" \
+  -d '{"data":{"type":"tasks","attributes":{"title":"Write planner docs","assignee":"scips"}}}'
+
+# list (JSON:API page pagination)
+curl -s "localhost:8080/api/v1/tasks?page[size]=50" \
+  -H "Authorization: Bearer $PLANNER_API_KEY"
+
+# move to done (requires the ETag returned by the previous GET/PATCH)
+curl -s -X PATCH localhost:8080/api/v1/tasks/$ID \
+  -H "Authorization: Bearer $PLANNER_API_KEY" \
+  -H "If-Match: \"$ETAG\"" -H "Content-Type: application/vnd.api+json" \
+  -d '{"data":{"type":"tasks","id":"'$ID'","attributes":{"status":"COMPLETED"}}}'
+```
+
+## Development
+
+Binding rules for developers **and** AI coding agents live in
+[AGENTS.md](AGENTS.md). The short version:
+
+- **Test-driven**: every behavior change starts with a failing test.
+- **Pure domain**: the `domain` module has no I/O and is fully unit-testable.
+- **One concern per file**, rustdoc on every `pub` item.
+
+Daily commands:
+
+```bash
+cargo fmt --all
+cargo clippy --all-targets -- -D warnings
+cargo test
+cargo doc --no-deps
+cargo run -- openapi    # regenerate openapi/ (CI fails on drift)
+```
+
+## Contributing
+
+1. Anything user-visible starts as an **issue**.
+2. Decisions that change architecture, standards, or the API contract get an
+   **ADR** in `docs/adr/` **before** code.
+3. A PR must: include tests (written first), pass every CI gate, regenerate
+   the OpenAPI document if the API changed, update `CHANGELOG.md` (or say
+   why not), and keep this README + AGENTS.md in sync.
+
+## License
+
+TODO — choose a license (MIT? Apache-2.0? dual?) and add `LICENSE`.
+
+## Related documents
+
+- [AGENTS.md](AGENTS.md) — binding rules for AI coding agents (and humans)
+- `CHANGELOG.md` — notable changes (Keep a Changelog 1.1.0)
+- `docs/adr/` — architecture decision records
+- `openapi/` — API contract (source of truth for the API surface)
+
+
+
+
