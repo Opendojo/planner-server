@@ -1,5 +1,33 @@
 # Audit log format (design — implemented in G4)
 
+## Why a separate audit trail (and not just the application log)
+
+This is **not** the application log. The server has two distinct output
+channels, and they answer different questions:
+
+- The **ops log** (`tracing`, `RUST_LOG` → stdout, §16#12) exists to run
+  the system: free-form detail, stack traces, driver messages — it may
+  contain anything internal and is rotated away freely.
+- This **audit trail** exists to *answer for* the system: who did what to
+  which task, with what outcome.
+
+Three properties make it an audit record:
+
+1. **Attribution** — every line carries an authenticated identity and a
+   target resource ("key `ci` moved task `0198…` PENDING → NEEDS-ACTION"),
+   not just "PATCH 200".
+2. **State transitions** — `status_from`/`status_to` + `outcome` let you
+   reconstruct what happened to any task.
+3. **PII minimization** — operational logs maximize detail; this one
+   *minimizes* it on purpose (the "Must never appear" list below).
+
+Because it is an accountability record, it must survive the way **data**
+survives: it lives in the data directory (not `/var/log`, where logrotate
+would destroy the forensic trail) and is copied by the same backup that
+copies the Parquet file. It is append-only and, in v1, never rotated away.
+
+## Format
+
 Append-only JSON Lines at `$PLANNER_DATA_DIR/audit.jsonl`. One object per
 authenticated request; each line is self-contained and independently
 parseable. Written through an ordered channel; **loss of audit records is
