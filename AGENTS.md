@@ -369,6 +369,7 @@ file + README → implement test-first.
 | 16 | Time wire format: RFC 3339 `Z` suffix + minimal **lossless** fractional seconds (never truncated, round-trip safe) | done (G1) | locked |
 | 17 | A task may be **created** in any status except the terminal `ACTED` (creation ≠ a graph edge, but must not skip to terminal) | done (G1) | locked |
 | 18 | `ESTIMATED-DURATION` validation: hand-rolled minimal ISO 8601 (`[+-]P[nW][nD][T[nH][nM][nS]]]`, calendar `Y`/`M` rejected); no `chrono::Duration` dependency in the domain | done (G1) | locked |
+| 19 | **Candidate storage backends** beyond the committed pair (duckdb default, postgres feature): **sqlite** (file-based, inherits the copy-as-backup + atomic-rewrite model) is the most plausible; others (e.g. mysql) open. The extension point is settled (`Dsn` enum + `TaskStore` trait + contract suite); each new backend requires its own ADR + driver-crate justification (§13) + a contract-suite CI run. The `dsn` crate was evaluated and rejected (non-standard `protocol(address)` grammar; we only detect the scheme) | **open** (track, don't pre-build) |
 
 
 
