@@ -12,6 +12,12 @@ No dated sections yet — the first release creates the first dated entry.
 
 ### Added
 
+- G2: configuration and API-key management — typed `PlannerConfig` from
+  `PLANNER_*` environment variables (`production` refuses plaintext HTTP),
+  peppered SHA-256 key storage (RFC 8725) with constant-time lookup and
+  revocation, the `planner-server keys generate|list|revoke` CLI (0600 file,
+  plaintext printed once), and the audit-log line format spec
+  (`docs/audit.md`).
 - G1: the pure domain core — task model with UUIDv7 IDs (RFC 9562),
   iCalendar-derived status/substate vocabularies (RFC 5545 / RFC 10051)
   and the transition graph, field validation (lengths, RFC 3339,

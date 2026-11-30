@@ -45,16 +45,21 @@ lossless RFC 3339 fractions, creation-state rule, duration validator).
 
 Needs decision: **#5** key scopes (proposed: `read` / `write`)
 
-- [ ] `config/server.rs` — `PlannerConfig` (addr, TLS, data dir, backend,
+- [x] `config/server.rs` — `PlannerConfig` (addr, TLS, data dir, backend,
       rate limit) from env
-- [ ] `config/keys.rs` — generate / hash (SHA-256 + pepper) /
+- [x] `config/keys.rs` — generate / hash (SHA-256 + pepper) /
       constant-time lookup / revoke; `0600` JSON file
-- [ ] `config/env.rs` — env parsing + validation; production refuses
+- [x] `config/env.rs` — env parsing + validation; production refuses
       plaintext
-- [ ] `main.rs` CLI: `keys generate --name=…` (prints plaintext once)
-- [ ] unit tests; gates green; CHANGELOG
+- [x] `main.rs` CLI: `keys generate --name=…` (prints plaintext once)
+- [x] unit tests; gates green; CHANGELOG
+- [x] `docs/audit.md` — audit-log line format (G4 implements it)
 - ⏸ checkpoint (asks: #7 parquet write strategy? #3 graph final — both
   gate G3)
+
+**G2 done (2026-11-30).** 60 unit tests total (13 config + 7 CLI). §16#5
+locked (`read` / `write`); `PLANNER_ENV=production` refuses plaintext HTTP
+at parse time.
 
 ## G3 — Storage
 

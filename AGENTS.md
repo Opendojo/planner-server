@@ -14,9 +14,10 @@ OpenAPI 3.2). Default storage: one Apache Parquet file through DuckDB,
 swappable to PostgreSQL via configuration. There is **no front-end in this
 repository**.
 
-**Current state: G1 complete.** The pure domain core is implemented and
-tested (40 unit tests, all CI gates green); `main.rs` prints a banner until
-G5. Next: **G2** — the storage layer (see [TASKS.md](TASKS.md)).
+**Current state: G2 complete.** The pure domain core (G1) and the
+configuration / API-key layer (G2) are implemented and tested (60 unit
+tests, all CI gates green); `main.rs` manages keys and prints a banner
+until G5. Next: **G3** — the storage layer (see [TASKS.md](TASKS.md)).
 
 ## 2. Non-negotiables
 
@@ -350,7 +351,7 @@ file + README → implement test-first.
 | 2 | HTTP framework | axum (tokio / hyper / tower) | confirm |
 | 3 | Final status set + transition graph | §7 table | **open** |
 | 4 | Assignee model | free-form string; user/ID references later | **open** |
-| 5 | API-key scopes | `read` / `write` | **open** |
+| 5 | API-key scopes | `read` / `write` | done (G2) | locked |
 | 6 | OpenAPI: utoipa-generated vs hand-maintained YAML | utoipa | confirm |
 | 7 | Parquet write / compaction strategy | atomic whole-file rewrite (v1) | **open** |
 | 8 | Rate-limit algorithm + defaults | token bucket 50 rps / burst 100 | **open** |

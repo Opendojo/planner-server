@@ -3,14 +3,14 @@
 **planner-server** is a secure, standards-first HTTP API server that stores
 **planned tasks** and exposes them to a separate front-end application.
 
-> **Status: G1 complete.** The project documentation, the package scaffold
-> and the pure domain core (task model, status/substate vocabulary,
-> transitions, validation, UUIDv7 IDs, RFC 3339 times — 40 unit tests) are
-> implemented; the API and storage layers follow. Everything is built
-> **test-first**, following the structure and binding rules in
-> [AGENTS.md](AGENTS.md); the build plan lives in [TASKS.md](TASKS.md).
-> Sections marked `TODO` are the remaining decisions for the maintainer to
-> fill in.
+> **Status: G2 complete.** The project documentation, the package scaffold,
+> the pure domain core (task model, status vocabulary, transitions,
+> validation, UUIDv7 IDs, RFC 3339 times) and the configuration / API-key
+> layer are implemented and tested (60 unit tests); the API and storage
+> layers follow. Everything is built **test-first**, following the structure
+> and binding rules in [AGENTS.md](AGENTS.md); the build plan lives in
+> [TASKS.md](TASKS.md). Sections marked `TODO` are the remaining decisions
+> for the maintainer to fill in.
 
 - **No front-end** — a separate project consumes this API.
 - **Storage** — a single Apache Parquet file queried through DuckDB

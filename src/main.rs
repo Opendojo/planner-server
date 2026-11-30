@@ -1,12 +1,373 @@
-//! `planner-server` binary — the service composition root.
+//! `planner-server` binary — the service composition root (AGENTS.md §3).
 //!
 //! G5 wires config / TLS / auth / rate limiting / storage / API here and
-//! serves until graceful shutdown. Until then: version banner only.
-//! **No business logic in this file** (AGENTS.md §3).
+//! serves until graceful shutdown. Since G2 the binary also manages the
+//! API-key store:
+//!
+//! ```text
+//! planner-server keys generate --name=ci [--scopes=read,write]
+//! planner-server keys list
+//! planner-server keys revoke --name=ci
+//! ```
+//!
+//! This file does orchestration and file I/O only — all rules (hashing,
+//! scope vocabulary, config validation) live in the library.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+use planner_server::config::{ConfigError, KeysFile, keys_file_path, parse_scope};
+
+/// A parsed command line.
+#[derive(Debug)]
+enum Cli {
+    /// Run the HTTP server (G5).
+    Serve,
+    /// Manage the API-key store.
+    Keys(KeysCmd),
+}
+
+/// The `keys` subcommand and its options.
+#[derive(Debug)]
+enum KeysCmd {
+    /// Create a key; its plaintext is printed exactly once.
+    Generate {
+        name: String,
+        scopes: Vec<planner_server::config::Scope>,
+    },
+    /// List keys (name / scopes / created / revoked — never hashes).
+    List,
+    /// Revoke a key by name (it can no longer authenticate).
+    Revoke { name: String },
+}
+
+/// A usage error (printed to stderr, exit code 2).
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[error("{0}")]
+struct UsageError(String);
+
+/// Parse a command line (starting after the program name).
+fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Cli, UsageError> {
+    let mut args = args.into_iter();
+    let Some(first) = args.next() else {
+        return Ok(Cli::Serve);
+    };
+    if first != "keys" {
+        return Err(UsageError(format!(
+            "unknown subcommand {first:?} (expected `keys`; no subcommand runs the server)"
+        )));
+    }
+    let Some(verb) = args.next() else {
+        return Err(UsageError(
+            "`keys` needs one of: generate, list, revoke".into(),
+        ));
+    };
+    let mut name: Option<String> = None;
+    let mut scopes: Vec<planner_server::config::Scope> = vec![
+        planner_server::config::Scope::Read,
+        planner_server::config::Scope::Write,
+    ];
+    let mut saw_flag = false;
+    for arg in args {
+        saw_flag = true;
+        if let Some(value) = arg.strip_prefix("--name=") {
+            name = Some(value.to_string());
+        } else if let Some(value) = arg.strip_prefix("--scopes=") {
+            scopes = value
+                .split(',')
+                .map(|token| parse_scope(token).map_err(|e| UsageError(format!("{e}"))))
+                .collect::<Result<_, _>>()?;
+            if scopes.is_empty() {
+                return Err(UsageError("--scopes must list at least one scope".into()));
+            }
+        } else {
+            return Err(UsageError(format!("unexpected argument {arg:?}")));
+        }
+    }
+    match verb.as_str() {
+        "generate" => {
+            let Some(name) = name else {
+                return Err(UsageError("`keys generate` needs --name=…".into()));
+            };
+            if name.trim().is_empty() {
+                return Err(UsageError("key name must not be blank".into()));
+            }
+            Ok(Cli::Keys(KeysCmd::Generate { name, scopes }))
+        }
+        "list" => {
+            if saw_flag {
+                return Err(UsageError("`keys list` takes no options".into()));
+            }
+            Ok(Cli::Keys(KeysCmd::List))
+        }
+        "revoke" => {
+            let Some(name) = name else {
+                return Err(UsageError("`keys revoke` needs --name=…".into()));
+            };
+            Ok(Cli::Keys(KeysCmd::Revoke { name }))
+        }
+        other => Err(UsageError(format!(
+            "unknown `keys` verb {other:?} (expected generate, list, revoke)"
+        ))),
+    }
+}
+
+/// `now` as the canonical wire timestamp (RFC 3339 `Z`).
+fn now_rfc3339() -> String {
+    planner_server::domain::time::to_rfc3339_z(planner_server::domain::time::now())
+}
+
+/// `read,write`-form rendering of a scope list.
+fn scopes_csv(scopes: &[planner_server::config::Scope]) -> String {
+    scopes
+        .iter()
+        .map(|scope| match scope {
+            planner_server::config::Scope::Read => "read",
+            planner_server::config::Scope::Write => "write",
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+/// Read the key file (missing file → "no keys yet" error with a hint).
+fn load_keys(path: &Path) -> Result<KeysFile, ConfigError> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(ConfigError::KeysFile {
+                path: path.to_path_buf(),
+                detail: "file does not exist yet — run `planner-server keys generate` first".into(),
+            });
+        }
+        Err(err) => {
+            return Err(ConfigError::KeysFile {
+                path: path.to_path_buf(),
+                detail: format!("cannot read ({err})"),
+            });
+        }
+    };
+    KeysFile::from_json(&text).map_err(|err| ConfigError::KeysFile {
+        path: path.to_path_buf(),
+        detail: format!("invalid JSON ({err})"),
+    })
+}
+
+/// Persist the key file: parent directory created if needed, mode `0600`.
+fn save_keys(path: &Path, store: &KeysFile) -> Result<(), ConfigError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|err| ConfigError::KeysFile {
+            path: path.to_path_buf(),
+            detail: format!("cannot create parent directory ({err})"),
+        })?;
+    }
+    fs::write(path, store.to_json()).map_err(|err| ConfigError::KeysFile {
+        path: path.to_path_buf(),
+        detail: format!("cannot write ({err})"),
+    })?;
+    // Owner-only: the file contains the pepper that protects every key.
+    fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(|err| {
+        ConfigError::KeysFile {
+            path: path.to_path_buf(),
+            detail: format!("cannot set 0600 permissions ({err})"),
+        }
+    })
+}
+
+/// Execute a `keys` subcommand against the key file (used by `main` and
+/// tested directly).
+fn run_keys(cmd: &KeysCmd, path: &Path) -> Result<(), ConfigError> {
+    match cmd {
+        KeysCmd::Generate { name, scopes } => {
+            let mut store = match load_keys(path) {
+                Ok(store) => store,
+                Err(ConfigError::KeysFile { detail, .. })
+                    if detail.starts_with("file does not exist") =>
+                {
+                    KeysFile::new_empty()
+                }
+                Err(err) => return Err(err),
+            };
+            let plaintext = KeysFile::generate_plaintext();
+            store.add(name, scopes.clone(), now_rfc3339(), &plaintext)?;
+            save_keys(path, &store)?;
+            // The one and only time the plaintext is shown (AGENTS.md §11).
+            println!("{plaintext}");
+            eprintln!(
+                "key {name:?} saved to {} — shown exactly once, store it now",
+                path.display()
+            );
+            Ok(())
+        }
+        KeysCmd::List => {
+            let store = load_keys(path)?;
+            if store.keys.is_empty() {
+                eprintln!("no keys defined in {}", path.display());
+                return Ok(());
+            }
+            for key in &store.keys {
+                let status = key
+                    .revoked
+                    .as_deref()
+                    .map(|at| format!("revoked {at}"))
+                    .unwrap_or_else(|| "active".into());
+                println!(
+                    "{}  {}  created {}  {}",
+                    key.name,
+                    scopes_csv(&key.scopes),
+                    key.created,
+                    status
+                );
+            }
+            Ok(())
+        }
+        KeysCmd::Revoke { name } => {
+            let mut store = load_keys(path)?;
+            store.revoke(name, now_rfc3339())?;
+            save_keys(path, &store)?;
+            println!("key {name:?} revoked");
+            Ok(())
+        }
+    }
+}
 
 fn main() {
-    println!(
-        "planner-server {} — scaffolding; see TASKS.md",
-        env!("CARGO_PKG_VERSION")
-    );
+    let cli = match parse_args(std::env::args().skip(1)) {
+        Ok(cli) => cli,
+        Err(err) => {
+            eprintln!("error: {err}");
+            std::process::exit(2);
+        }
+    };
+    match cli {
+        Cli::Serve => {
+            // G5: load PlannerConfig, build storage / auth / router, serve.
+            println!(
+                "planner-server {} — server not wired yet (G5); see TASKS.md",
+                env!("CARGO_PKG_VERSION")
+            );
+        }
+        Cli::Keys(cmd) => {
+            let path = keys_file_path(&|key: &str| std::env::var(key).ok());
+            if let Err(err) = run_keys(&cmd, &path) {
+                eprintln!("error: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn argv(parts: &[&str]) -> Vec<String> {
+        parts.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn key_path(dir: &std::path::Path) -> std::path::PathBuf {
+        dir.join("config").join("keys.json")
+    }
+
+    #[test]
+    fn no_subcommand_runs_the_server() {
+        assert!(matches!(parse_args(argv(&[])).unwrap(), Cli::Serve));
+    }
+
+    #[test]
+    fn generate_requires_a_name_and_defaults_to_read_write() {
+        assert!(parse_args(argv(&["keys", "generate"])).is_err());
+        match parse_args(argv(&["keys", "generate", "--name=ci"])).unwrap() {
+            Cli::Keys(KeysCmd::Generate { name, scopes }) => {
+                assert_eq!(name, "ci");
+                assert_eq!(scopes.len(), 2);
+            }
+            _ => panic!("expected Generate"),
+        }
+    }
+
+    #[test]
+    fn explicit_scopes_are_parsed_and_revalidated() {
+        let cli = parse_args(argv(&["keys", "generate", "--name=ci", "--scopes=read"])).unwrap();
+        assert!(matches!(
+            cli,
+            Cli::Keys(KeysCmd::Generate { scopes, .. })
+                if scopes == vec![planner_server::config::Scope::Read]
+        ));
+        assert!(parse_args(argv(&["keys", "generate", "--name=ci", "--scopes=admin"])).is_err());
+        assert!(parse_args(argv(&["keys", "generate", "--name=ci", "--scopes="])).is_err());
+    }
+
+    #[test]
+    fn list_rejects_options_and_revoke_requires_a_name() {
+        assert!(parse_args(argv(&["keys", "list"])).is_ok());
+        assert!(parse_args(argv(&["keys", "list", "--name=x"])).is_err());
+        assert!(parse_args(argv(&["keys", "revoke"])).is_err());
+        assert!(parse_args(argv(&["keys", "frobnicate"])).is_err());
+        assert!(parse_args(argv(&["serve"])).is_err());
+    }
+
+    #[test]
+    fn list_on_a_missing_file_is_a_kind_error_not_a_panic() {
+        let dir = tempfile::tempdir().unwrap();
+        let err = run_keys(&KeysCmd::List, &key_path(dir.path())).unwrap_err();
+        let err = err.to_string();
+        assert!(err.contains("does not exist"), "{err}");
+    }
+
+    #[test]
+    fn full_key_lifecycle_file_is_0600_and_plaintext_never_persisted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = key_path(dir.path());
+        let generate = || KeysCmd::Generate {
+            name: "ci".into(),
+            scopes: vec![
+                planner_server::config::Scope::Read,
+                planner_server::config::Scope::Write,
+            ],
+        };
+        run_keys(&generate(), &path).unwrap();
+
+        // Owner-only file, valid JSON, no plaintext material stored.
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "the key file must be 0600");
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("\"name\": \"ci\""));
+        assert!(
+            !text.contains("planner_"),
+            "the plaintext must never be stored"
+        );
+
+        run_keys(&KeysCmd::List, &path).unwrap(); // prints the row
+
+        run_keys(&KeysCmd::Revoke { name: "ci".into() }, &path).unwrap();
+        // The name is reusable after revocation…
+        run_keys(&generate(), &path).unwrap();
+        // …and an unknown revoke target is a clean error.
+        assert!(
+            run_keys(
+                &KeysCmd::Revoke {
+                    name: "ghost".into()
+                },
+                &path
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn duplicate_active_name_is_a_clean_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = key_path(dir.path());
+        let generate = KeysCmd::Generate {
+            name: "ci".into(),
+            scopes: vec![planner_server::config::Scope::Read],
+        };
+        run_keys(&generate, &path).unwrap();
+        let err = run_keys(&generate, &path).unwrap_err();
+        assert!(err.to_string().contains("ci"));
+    }
 }

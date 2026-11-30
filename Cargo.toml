@@ -20,11 +20,17 @@ postgres = []
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-uuid = { version = "1", features = ["v7", "serde"] }
+# `v4` gives 128 bits of CSPRNG material for API keys / peppers (G2).
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
 
-# TODO (G2+): tokio, axum, rustls, tower-http, utoipa, tracing, sha2, …
+# config (G2): API-key hashing per RFC 8725 (SHA-256 + pepper, constant-time).
+sha2 = "0.10"
+constant_time_eq = "0.3"
+
+# TODO (G3+): tokio, axum, rustls, tower-http, utoipa, tracing, duckdb, …
 
 [dev-dependencies]
-# TODO (G1 checkpoint): confirm `insta` for JSON fixtures, `proptest` for
-# transition / round-trip property tests (AGENTS.md §12).
+# Test utility only: isolated temp dirs (justification: the canonical way to
+# avoid `tempfile`-less hand-rolled path juggling in I/O tests, AGENTS §12).
+tempfile = "3"
