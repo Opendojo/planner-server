@@ -2,5 +2,29 @@
 name = "planner-server"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.99"
+description = "Standards-first HTTP API server for planned tasks (JSON:API 1.1, DuckDB + Parquet default storage)"
+homepage = "https://github.com/MLOZ/planner-server"
+repository = "https://github.com/MLOZ/planner-server"
+license = "MIT" # TODO: decision §16#1 — keep or replace once confirmed
+keywords = ["planner", "tasks", "jsonapi", "duckdb"]
+categories = ["command-line-utilities", "web-programming", "database"]
+
+# The "postgres" feature is intentionally off by default (AGENTS.md §10).
+[features]
+default = []
+postgres = []
 
 [dependencies]
+# domain (pure):
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v7", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+
+# TODO (G2+): tokio, axum, rustls, tower-http, utoipa, tracing, sha2, …
+
+[dev-dependencies]
+# TODO (G1 checkpoint): confirm `insta` for JSON fixtures, `proptest` for
+# transition / round-trip property tests (AGENTS.md §12).

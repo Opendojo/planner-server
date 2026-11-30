@@ -12,6 +12,11 @@ No dated sections yet — the first release creates the first dated entry.
 
 ### Added
 
+- G1: the pure domain core — task model with UUIDv7 IDs (RFC 9562),
+  iCalendar-derived status/substate vocabularies (RFC 5545 / RFC 10051)
+  and the transition graph, field validation (lengths, RFC 3339,
+  ISO 8601 durations, priority 1..=9), versioned patches, and safe
+  `thiserror` domain errors — 40 unit tests, all gates green.
 - Initial scaffold: `planner-server` Cargo package (Rust 1.99,
   `edition = "2024"`) with a hello-world binary.
 - Project documentation: `README.md` (installation, usage, standards,

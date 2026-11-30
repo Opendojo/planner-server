@@ -14,8 +14,9 @@ OpenAPI 3.2). Default storage: one Apache Parquet file through DuckDB,
 swappable to PostgreSQL via configuration. There is **no front-end in this
 repository**.
 
-**Current state: scaffold.** Only `src/main.rs` (hello-world) exists.
-Implement the module tree in §3 **test-first** (§12).
+**Current state: G1 complete.** The pure domain core is implemented and
+tested (40 unit tests, all CI gates green); `main.rs` prints a banner until
+G5. Next: **G2** — the storage layer (see [TASKS.md](TASKS.md)).
 
 ## 2. Non-negotiables
 
@@ -181,6 +182,7 @@ Normative invariants:
   `FAILED → NEEDS-ACTION` (retry). **Only these edges are legal**; `ACTED`
   is terminal.
 - Entering `COMPLETED` / `FAILED` sets `completed_at = now()`.
+- A task may be created in any status except the terminal `ACTED` (§16#17).
 - `version` increments on every stored mutation; the `ETag` derives
   deterministically from `version` (e.g. `"v{version}"`).
 
@@ -292,11 +294,11 @@ revoked keys → `401`.
   file.
 - Async: `async fn` in traits (edition 2024); runtime = tokio.
 - **Dependencies:** every addition needs a one-paragraph PR justification
-  (what it replaces, maintenance status, size). Baseline set (TODO: confirm
-  exact versions): `tokio`, `axum` (TODO: confirm framework), `hyper`,
-  `tower`, `serde` + `serde_json`, `thiserror`, `uuid` (v7), `chrono`,
-  `duckdb`, `rustls` + `tokio-rustls`, `tower-http`, `utoipa` (TODO),
-  `tracing` + `tracing-subscriber`, `sha2`, `constant_time_eq`.
+  (what it replaces, maintenance status, size). Baseline set (confirmed,
+  pinned in `Cargo.lock`): `tokio`, `axum` (TODO: confirm framework),
+  `hyper`, `tower`, `serde` + `serde_json`, `thiserror`, `uuid` (v7),
+  `chrono`, `duckdb`, `rustls` + `tokio-rustls`, `tower-http`, `utoipa`
+  (TODO), `tracing` + `tracing-subscriber`, `sha2`, `constant_time_eq`.
 
 ## 14. Changelog
 
@@ -358,6 +360,10 @@ file + README → implement test-first.
 | 12 | Observability | `tracing` → structured stdout; OTLP later | **open** |
 | 13 | E2E test layer (binary over a real port) | include | confirm |
 | 14 | Changelog release / tag ceremony | §14 proposed process (rename, bump, tag) | confirm |
+| 15 | `TaskId` wire form: canonical UUID **string** in JSON (serde_json is always "human-readable", even `to_vec`); 16-byte column mapping lives in the store layer | done (G1) | locked |
+| 16 | Time wire format: RFC 3339 `Z` suffix + minimal **lossless** fractional seconds (never truncated, round-trip safe) | done (G1) | locked |
+| 17 | A task may be **created** in any status except the terminal `ACTED` (creation ≠ a graph edge, but must not skip to terminal) | done (G1) | locked |
+| 18 | `ESTIMATED-DURATION` validation: hand-rolled minimal ISO 8601 (`[+-]P[nW][nD][T[nH][nM][nS]]]`, calendar `Y`/`M` rejected); no `chrono::Duration` dependency in the domain | done (G1) | locked |
 
 
 

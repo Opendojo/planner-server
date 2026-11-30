@@ -3,9 +3,12 @@
 **planner-server** is a secure, standards-first HTTP API server that stores
 **planned tasks** and exposes them to a separate front-end application.
 
-> **Status: design scaffold.** This repository currently contains the
-> project documentation; the code will be implemented **test-first**,
-> following the structure and binding rules in [AGENTS.md](AGENTS.md).
+> **Status: G1 complete.** The project documentation, the package scaffold
+> and the pure domain core (task model, status/substate vocabulary,
+> transitions, validation, UUIDv7 IDs, RFC 3339 times — 40 unit tests) are
+> implemented; the API and storage layers follow. Everything is built
+> **test-first**, following the structure and binding rules in
+> [AGENTS.md](AGENTS.md); the build plan lives in [TASKS.md](TASKS.md).
 > Sections marked `TODO` are the remaining decisions for the maintainer to
 > fill in.
 
@@ -437,6 +440,7 @@ TODO — choose a license (MIT? Apache-2.0? dual?) and add `LICENSE`.
 ## Related documents
 
 - [AGENTS.md](AGENTS.md) — binding rules for AI coding agents (and humans)
+- [TASKS.md](TASKS.md) — the build plan (groups, dependencies, checkpoints)
 - `CHANGELOG.md` — notable changes (Keep a Changelog 1.1.0)
 - `docs/adr/` — architecture decision records
 - `openapi/` — API contract (source of truth for the API surface)
