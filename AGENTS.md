@@ -80,7 +80,7 @@ planner-server/                  ← single Cargo package (library + binary)
 │   │       └── health.rs
 │   └── config.rs                ← LEAF: no in-repo dependencies
 │       └── config/
-│           ├── server.rs        PlannerConfig
+│           ├── server.rs        PlannerConfig (env, addr, TLS, DSN, exposure, …)
 │           ├── env.rs           environment parsing
 │           └── keys.rs          API-key storage / lookup
 └── tests/                       ← integration tests import the library
@@ -231,8 +231,10 @@ Routes (full table: [README §API overview](README.md#api-overview)):
 
 ## 10. Storage rules
 
-- Default backend: DuckDB over `$PLANNER_DATA_DIR/tasks.parquet`; the file
-  is created on first write if missing.
+- Default backend: DuckDB over `$PLANNER_DATA_DIR/tasks.parquet`.
+  Backends are selected by `PLANNER_DSN` — the DSN **scheme** picks the
+  backend (`duckdb:…` default; `postgres://…` requires the `postgres`
+  feature); postgres is a stub until G6.
 - **Atomic writes** (v1 proposal — TODO confirm): write
   `tasks.parquet.tmp` inside the transaction, then `rename` over the
   original. No partially written file is ever visible.
@@ -254,7 +256,9 @@ Checklist for every new / changed endpoint:
 - [ ] Audited (`audit.jsonl`: ts, key name, method, path, task id,
       old → new status, outcome; **no** key values, **no** description text)
 - [ ] Error mapping picks a safe `detail` per error kind (no paths/SQL/stacks)
-- [ ] TLS applies — health probes may be unauthenticated but MUST stay
+- [ ] TLS applies — in production a plaintext listener may only bind to
+      loopback (`PLANNER_EXPOSURE=proxy`); `direct` exposure or a wider
+      bind requires TLS; health probes may be unauthenticated but MUST stay
       behind TLS
 
 Key handling: `planner-server keys generate --name=…` prints the plaintext

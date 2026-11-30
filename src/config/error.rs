@@ -21,9 +21,19 @@ pub enum ConfigError {
         hint: String,
     },
 
-    /// `PLANNER_ENV=production` but no TLS certificate/key was configured.
-    #[error("PLANNER_ENV=production requires TLS — set PLANNER_TLS_CERT and PLANNER_TLS_KEY")]
+    /// `PLANNER_ENV=production` with a plaintext listener that is not
+    /// loopback-bound — or `PLANNER_EXPOSURE=direct` without TLS.
+    #[error(
+        "production: a plaintext listener must bind to loopback (PLANNER_EXPOSURE=proxy) — or set PLANNER_TLS_CERT and PLANNER_TLS_KEY"
+    )]
     ProductionRequiresTls,
+
+    /// A `postgres://` DSN was configured but the binary was built without
+    /// the `postgres` feature.
+    #[error(
+        "a postgres DSN is configured, but this build lacks the `postgres` feature — rebuild with `--features postgres` (lands in G6)"
+    )]
+    PostgresNotBuilt,
 
     /// The key file could not be read, parsed, or written.
     #[error("key file {path}: {detail}")]

@@ -57,9 +57,10 @@ Needs decision: **#5** key scopes (proposed: `read` / `write`)
 - ⏸ checkpoint (asks: #7 parquet write strategy? #3 graph final — both
   gate G3)
 
-**G2 done (2026-11-30).** 60 unit tests total (13 config + 7 CLI). §16#5
-locked (`read` / `write`); `PLANNER_ENV=production` refuses plaintext HTTP
-at parse time.
+**G2 done (2026-11-30).** 61 unit tests. §16#5 locked (`read` / `write`).
+Production rule: plaintext only on loopback. Deployment surface:
+`PLANNER_DSN` + `PLANNER_EXPOSURE`; README §Deployment documents the
+reverse-proxy and direct shapes.
 
 ## G3 — Storage
 

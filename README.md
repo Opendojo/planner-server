@@ -30,6 +30,7 @@
     - [Status vocabulary](#status-vocabulary)
   - [API overview](#api-overview)
   - [Storage](#storage)
+  - [Deployment](#deployment)
   - [Security](#security)
   - [Installation](#installation)
   - [Usage](#usage)
@@ -273,12 +274,19 @@ Default backend: **DuckDB** (embedded, in-process) over a single
 - `data/` is git-ignored; a backup is a plain file copy (runbook: TODO)
 
 All backends implement one async `TaskStore` trait (`store` module), so
-switching storage is a **configuration change, not a code change**:
+switching storage is a **configuration change, not a code change** — one
+`PLANNER_DSN` variable, and the **scheme selects the backend**:
 
 ```
-PLANNER_STORAGE_BACKEND=postgres      # default: duckdb
-PLANNER_POSTGRES_DSN=postgres://user:pass@host:5432/planner
+PLANNER_DSN=duckdb:tasks.parquet                          # default
+PLANNER_DSN=duckdb:/var/lib/planner/tasks.parquet         # absolute path
+PLANNER_DSN=postgres://user:pass@host:5432/planner        # --features postgres (G6)
 ```
+
+Relative paths resolve against `PLANNER_DATA_DIR`; in-memory `duckdb:` is
+refused (data loss). A Postgres URL may contain credentials — it is never
+logged, and a build without the `postgres` feature fails fast at startup
+with a clean error.
 
 The column layout is deliberately SQL-compatible so the two backends stay in
 lockstep (single source of truth: `src/store/schema.rs`):
@@ -305,6 +313,78 @@ guarantees the switch stays safe (see [AGENTS.md §12](AGENTS.md#12-testing-poli
 > DuckDB transaction (temp file + atomic rename). Add a compaction /
 > rotation policy when the file grows; decide by ADR.
 
+## Deployment
+
+Two supported shapes. Both validate at startup and refuse to start on an
+insecure combination — the invariant: **in production, a plaintext
+listener may only bind to loopback**.
+
+### Behind a reverse proxy (`PLANNER_EXPOSURE=proxy`, the default)
+
+**Same host or same pod** — plaintext hop over loopback; the proxy is the
+only client:
+
+```
+PLANNER_ENV=production
+PLANNER_ADDR=127.0.0.1:8080
+```
+
+**Separate infrastructure** — wide bind plus **internal** TLS certificates
+(the edge proxy still terminates the *user's* TLS; your certificates only
+encrypt the hop between the proxy and the server):
+
+```
+PLANNER_ENV=production
+PLANNER_ADDR=0.0.0.0:8080
+PLANNER_TLS_CERT=/run/planner/internal-cert.pem
+PLANNER_TLS_KEY=/run/planner/internal-key.pem
+```
+
+Requirements on the **proxy** side (the classic breakages):
+
+- **Do not cache** `/api/v1/…` responses — a cached `ETag` silently breaks
+  the `412` optimistic-lock semantics (the server sends
+  `Cache-Control: no-store`).
+- **Body limit** ≥ 20 KB plus the JSON:API envelope (maximum `description`).
+- **`/healthz` / `/readyz`** are unauthenticated by design — point your
+  probes there; every other route needs the `Authorization` header
+  (forwarded by default). `HSTS` belongs at the edge.
+
+Caddy:
+
+```
+https://planner.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+nginx:
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name planner.example.com;
+    ssl_certificate     /etc/nginx/certs/planner.crt;
+    ssl_certificate_key /etc/nginx/certs/planner.key;
+    add_header Strict-Transport-Security "max-age=63072000" always;
+
+    client_max_body_size 64k;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        add_header Cache-Control "no-store";
+    }
+}
+```
+
+### Directly on the network (`PLANNER_EXPOSURE=direct`)
+
+This server **is** the TLS edge: `PLANNER_ENV=production`,
+`PLANNER_TLS_CERT` / `PLANNER_TLS_KEY` (a CA-signed pair), and bind the
+interface you actually expose. The server sends HSTS in this shape. Keys,
+rate limits, audit and storage are unchanged by the shape.
+
 ## Security
 
 Threat model: a team-internal service reachable on a network.
@@ -312,11 +392,13 @@ Threat model: a team-internal service reachable on a network.
 - **Authentication** — static API keys as `Authorization: Bearer` tokens
   (RFC 6750). Keys look like `planner_…base64url(32+ bytes)`; generated
   with `planner-server keys generate`, **shown once**, stored **hashed
-  only** (SHA-256 + pepper, constant-time compare) — per RFC 8725 guidance.
-  TODO: scopes (proposal: `read` / `write`).
-- **Transport** — TLS 1.3 (RFC 8446) via rustls is mandatory. Plaintext
-  works only with `PLANNER_INSECURE_PLAIN=1` (dev escape hatch; refused in
-  production and logged loudly).
+  only** (SHA-256 + pepper, constant-time compare) — per RFC 8725 guidance,
+  with `read` / `write` scopes.
+- **Transport** — TLS 1.3 (RFC 8446) via rustls. In `production` a
+  plaintext listener is legal **only when bound to loopback**
+  (`PLANNER_EXPOSURE=proxy` — a local reverse proxy is the only client);
+  a wider bind or `PLANNER_EXPOSURE=direct` requires TLS. Plaintext is
+  unrestricted in `dev` / `test`.
 - **Validation** — all inputs validated in the `domain` module (lengths,
   controlled vocabularies, RFC 3339 dates); unknown JSON fields are
   rejected (`deny_unknown_fields`).
@@ -365,12 +447,13 @@ cargo build --release              # → target/release/planner-server
 
 | Variable | Default | Meaning |
 |---|---|---|
+| `PLANNER_ENV` | `dev` | `dev` / `test` / `production` |
 | `PLANNER_ADDR` | `127.0.0.1:8080` | bind address |
-| `PLANNER_TLS_CERT` / `PLANNER_TLS_KEY` | — | PEM paths; required unless `PLANNER_INSECURE_PLAIN=1` |
-| `PLANNER_STORAGE_BACKEND` | `duckdb` | `duckdb` or `postgres` |
-| `PLANNER_DATA_DIR` | `./data` | parquet + audit file location |
-| `PLANNER_POSTGRES_DSN` | — | only when backend = `postgres` |
-| `PLANNER_API_KEYS_FILE` | `./config/keys.json` | hashed keys, mode `0600` |
+| `PLANNER_TLS_CERT` / `PLANNER_TLS_KEY` | — | PEM paths; required in `production` unless loopback behind a proxy |
+| `PLANNER_EXPOSURE` | `proxy` | `proxy` (behind a TLS-terminating reverse proxy) or `direct` (this server is the TLS edge) |
+| `PLANNER_DSN` | `duckdb:tasks.parquet` | storage — the scheme selects the backend (`duckdb:…` / `postgres://…`) |
+| `PLANNER_DATA_DIR` | `./data` | parquet (relative DSNs) + audit file location |
+| `PLANNER_KEYS_FILE` | `./config/keys.json` | hashed keys, mode `0600` |
 | `PLANNER_RATE_LIMIT_RPS` | `50` | per-key sustained rate |
 | `RUST_LOG` | `info` | log level |
 

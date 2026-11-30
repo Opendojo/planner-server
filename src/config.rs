@@ -14,4 +14,4 @@ pub mod server;
 pub use env::{keys_file_path, planner_config, planner_config_from};
 pub use error::ConfigError;
 pub use keys::{KeyRecord, KeysFile, Scope, parse_scope};
-pub use server::{Backend, Environment, PlannerConfig, RateLimit, TlsConfig};
+pub use server::{Backend, Dsn, Environment, Exposure, PlannerConfig, RateLimit, TlsConfig};

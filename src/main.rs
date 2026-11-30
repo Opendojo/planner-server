@@ -17,7 +17,9 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use planner_server::config::{ConfigError, KeysFile, keys_file_path, parse_scope};
+use planner_server::config::{
+    ConfigError, Exposure, KeysFile, TlsConfig, keys_file_path, parse_scope, planner_config,
+};
 
 /// A parsed command line.
 #[derive(Debug)]
@@ -243,10 +245,28 @@ fn main() {
     };
     match cli {
         Cli::Serve => {
-            // G5: load PlannerConfig, build storage / auth / router, serve.
+            // Fail fast on a misconfigured deployment (validated config).
+            let cfg = match planner_config() {
+                Ok(cfg) => cfg,
+                Err(err) => {
+                    eprintln!("error: {err}");
+                    std::process::exit(1);
+                }
+            };
+            let tls = match &cfg.tls {
+                TlsConfig::Plaintext => "plaintext",
+                TlsConfig::Certs { .. } => "TLS",
+            };
+            let exposure = match cfg.exposure {
+                Exposure::Proxy => "proxy",
+                Exposure::Direct => "direct",
+            };
+            // G5: build storage / auth / router from `cfg` and serve.
             println!(
-                "planner-server {} — server not wired yet (G5); see TASKS.md",
-                env!("CARGO_PKG_VERSION")
+                "planner-server {} — configured: listen {} ({tls}, exposure={exposure}), store {:?}; HTTP wiring lands in G5 (see TASKS.md)",
+                env!("CARGO_PKG_VERSION"),
+                cfg.addr,
+                cfg.dsn
             );
         }
         Cli::Keys(cmd) => {

@@ -25,6 +25,49 @@ pub enum Backend {
     Postgres,
 }
 
+/// Where the store lives — the DSN **scheme selects the backend**
+/// (`PLANNER_DSN`; `duckdb:…` or `postgres://…`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Dsn {
+    /// `duckdb:<path>` — the Parquet file. Relative paths resolve against
+    /// the data directory when the store is built (G3).
+    DuckDb {
+        /// File path as given (absolute, or relative to the data dir).
+        path: PathBuf,
+    },
+    /// `postgres://…` — connection URL. **May contain credentials**: never
+    /// log or display it (the `postgres` feature, G6).
+    Postgres {
+        /// The full connection URL (redact before printing).
+        url: String,
+    },
+}
+
+impl Dsn {
+    /// The backend this DSN selects.
+    pub fn backend(&self) -> Backend {
+        match self {
+            Dsn::DuckDb { .. } => Backend::DuckDb,
+            Dsn::Postgres { .. } => Backend::Postgres,
+        }
+    }
+}
+
+/// How the listener is exposed to the network (drives the security rules
+/// in `env` and the G5 behaviour; `PLANNER_EXPOSURE`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Exposure {
+    /// A TLS-terminating reverse proxy / load balancer sits in front. The
+    /// listener may be plaintext **only when bound to loopback**; with an
+    /// internal TLS cert pair it may bind wider (separate infrastructure).
+    /// We send no HSTS (the edge does) and (later) may read
+    /// `X-Forwarded-For` for logs only.
+    Proxy,
+    /// This server **is** the TLS edge. TLS is mandatory in production, no
+    /// HSTS suppression, forwarded headers ignored.
+    Direct,
+}
+
 /// TLS material for the listener.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TlsConfig {
@@ -61,8 +104,10 @@ pub struct PlannerConfig {
     pub data_dir: PathBuf,
     /// API-key store file (`PLANNER_KEYS_FILE`; 0600 JSON).
     pub keys_file: PathBuf,
-    /// Storage backend (`PLANNER_BACKEND`).
-    pub backend: Backend,
+    /// Storage DSN (`PLANNER_DSN`); the scheme selects the backend.
+    pub dsn: Dsn,
+    /// Network exposure (`PLANNER_EXPOSURE`); drives the production rules.
+    pub exposure: Exposure,
     /// Per-key rate limiting.
     pub rate_limit: RateLimit,
 }
