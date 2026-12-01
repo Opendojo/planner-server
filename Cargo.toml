@@ -6,7 +6,7 @@ rust-version = "1.99"
 description = "Standards-first HTTP API server for planned tasks (JSON:API 1.1, DuckDB + Parquet default storage)"
 homepage = "https://github.com/MLOZ/planner-server"
 repository = "https://github.com/MLOZ/planner-server"
-license = "MIT" # TODO: decision §16#1 — keep or replace once confirmed
+license = "AGPL-3.0-or-later"
 keywords = ["planner", "tasks", "jsonapi", "duckdb"]
 categories = ["command-line-utilities", "web-programming", "database"]
 

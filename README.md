@@ -526,7 +526,10 @@ cargo run -- openapi    # regenerate openapi/ (CI fails on drift)
 
 ## License
 
-TODO — choose a license (MIT? Apache-2.0? dual?) and add `LICENSE`.
+This project is licensed under the **GNU Affero General Public License v3**
+(or, at your option, a later version) — see [LICENSE](LICENSE)
+(ADR-0008). Contributions are accepted under the same terms
+([CONTRIBUTING.md](CONTRIBUTING.md#license)).
 
 ## Related documents
 

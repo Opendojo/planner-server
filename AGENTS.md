@@ -353,7 +353,7 @@ file + README → implement test-first.
 
 | # | Decision | Proposed default | Status |
 |---|---|---|---|
-| 1 | License | MIT | **open** |
+| 1 | License | AGPL-3.0-or-later | done (G3) — `LICENSE` + ADR-0008 | locked |
 | 2 | HTTP framework | axum (tokio / hyper / tower) | confirm |
 | 3 | Final status set + transition graph | §7 table | **open** |
 | 4 | Assignee model | free-form string; user/ID references later | **open** |

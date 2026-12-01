@@ -12,6 +12,9 @@ No dated sections yet — the first release creates the first dated entry.
 
 ### Added
 
+- License: AGPL-3.0-or-later — the canonical text in `LICENSE` (ADR-0008,
+  closing AGENTS.md §16#1) and a `CONTRIBUTING.md` guide (setup, TDD
+  process, PR checklist, review process, license terms).
 - G3: storage layer — the async `TaskStore` trait (`create` / `get` /
   `list` / `update` / `delete` / `ping`) with optimistic-concurrency
   versioning, the default DuckDB backend over
