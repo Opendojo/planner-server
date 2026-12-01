@@ -64,20 +64,28 @@ reverse-proxy and direct shapes.
 
 ## G3 — Storage
 
-Needs decisions: **#3** status graph final (CHECK constraints), **#7**
-parquet write strategy (proposed: atomic whole-file rewrite)
+Decision **#7** locked via [ADR-0007](docs/adr/0007-atomic-whole-file-rewrite.md)
+(atomic whole-file rewrite; dataset lives in memory, `COPY` to tmp + rename,
+no merge files). Decision **#3** (status graph) was consumed as proposed —
+the graph is the domain's (G1); the database stores plain strings.
 
-- [ ] `store/backend.rs` — `TaskStore` async trait + `TaskQuery` /
+- [x] `store/backend.rs` — `TaskStore` async trait + `TaskQuery` /
       `TaskPage`
-- [ ] `store/schema.rs` — single column layout (feeds parquet + SQL)
-- [ ] `store/mapping.rs` — `Task` ⇄ row
-- [ ] `store/duckdb.rs` — `DuckDbStore` (default backend)
-- [ ] `store/postgres.rs` — stub behind `--features postgres`
-- [ ] `store/error.rs` — `StoreError` (incl. `VersionConflict`)
-- [ ] `tests/backend_contract.rs` — the contract suite (CRUD, version
-      conflicts, filter/paginate, round-trip) against DuckDB
-- [ ] gates green; CHANGELOG
+- [x] `store/schema.rs` — single column layout (feeds parquet + SQL)
+- [x] `store/mapping.rs` — `Task` ⇄ row (14 columns, byte-level round-trip)
+- [x] `store/duckdb.rs` — `DuckDbStore` (default backend)
+- [x] `store/postgres.rs` — stub behind `--features postgres`
+- [x] `store/error.rs` — `StoreError` (incl. `VersionConflict`)
+- [x] `tests/backend_contract.rs` — the contract suite (28 tests: CRUD,
+      version conflicts, filter/paginate, round-trip) against DuckDB
+- [x] gates green; CHANGELOG
+- [x] ADRs: 0006 (shared schema), 0007 (write strategy); restored the
+      missing 0002 (canonical timestamps)
 - ⏸ checkpoint (asks: #2 axum? #6 utoipa? #8 rate limit? — all gate G4)
+
+**G3 done (2026-12-31).** 110 tests (76 lib + 7 integration + 28 contract;
++2 with the `postgres` feature); all gates green in both feature
+configurations.
 
 ## G4 — API layer
 

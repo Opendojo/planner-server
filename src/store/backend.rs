@@ -7,7 +7,7 @@
 //! [`update`](TaskStore::update) / [`delete`](TaskStore::delete) enforce
 //! optimistic concurrency: the caller passes the `version` it last
 //! observed (the `ETag`) and a mismatch yields
-//! [`StoreError::VersionConflict`](crate::store::error::StoreError::VersionConflict).
+//! [`StoreError::VersionConflict`].
 
 use crate::domain::status::TaskStatus;
 use crate::domain::{Task, TaskDraft, TaskId, TaskPatch};
@@ -91,8 +91,7 @@ pub struct TaskPage {
 /// The storage abstraction for tasks.
 ///
 /// Implementations: [`DuckDbStore`](crate::store::duckdb::DuckDbStore)
-/// (default) and the feature-gated
-/// [`PgStore`](crate::store::postgres::PgStore) stub (G6). Backends
+/// (default) and the feature-gated `PgStore` stub (G6). Backends
 /// translate between the domain model and their native representation
 /// (ADR-0002) and must honor every contract covered by
 /// `tests/backend_contract.rs`.

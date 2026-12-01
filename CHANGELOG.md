@@ -12,6 +12,15 @@ No dated sections yet — the first release creates the first dated entry.
 
 ### Added
 
+- G3: storage layer — the async `TaskStore` trait (`create` / `get` /
+  `list` / `update` / `delete` / `ping`) with optimistic-concurrency
+  versioning, the default DuckDB backend over
+  `$PLANNER_DATA_DIR/tasks.parquet` (atomic whole-file rewrite,
+  [ADR-0007](docs/adr/0007-atomic-whole-file-rewrite.md)), the shared
+  single-source column schema ([ADR-0006](docs/adr/0006-shared-column-schema.md)),
+  the `postgres` cargo feature (stub until G6), and the backend contract
+  suite (`tests/backend_contract.rs`, 28 tests) that pins every backend.
+
 - G2: configuration and API-key management — typed `PlannerConfig` from
   `PLANNER_*` environment variables, peppered SHA-256 key storage (RFC
   8725) with constant-time lookup and revocation, the

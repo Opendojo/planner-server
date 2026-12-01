@@ -81,7 +81,7 @@ pub fn id_bytes(id: &crate::domain::TaskId) -> [u8; 16] {
     *id.as_uuid().as_bytes()
 }
 
-/// A stored id back into a [`TaskId`].
+/// A stored id back into a [`TaskId`](crate::domain::TaskId).
 ///
 /// Any deviation from exactly 16 bytes means the file is corrupted
 /// (we are the only writer) → [`StoreError::Driver`].
@@ -131,10 +131,16 @@ pub fn row_from_task(task: &Task) -> TaskRow {
 /// meaningless.
 pub fn task_from_row(row: &TaskRow) -> Result<Task, StoreError> {
     let status = TaskStatus::parse(&row.status).ok_or_else(|| StoreError::Driver {
-        detail: format!("stored status token {:?} is not in the vocabulary", row.status),
+        detail: format!(
+            "stored status token {:?} is not in the vocabulary",
+            row.status
+        ),
     })?;
     let substate = Substate::parse(&row.substate).ok_or_else(|| StoreError::Driver {
-        detail: format!("stored substate token {:?} is not in the vocabulary", row.substate),
+        detail: format!(
+            "stored substate token {:?} is not in the vocabulary",
+            row.substate
+        ),
     })?;
     if !(1..=9).contains(&row.priority) {
         return Err(StoreError::Driver {
@@ -195,10 +201,10 @@ mod tests {
     fn full_task() -> Task {
         Task {
             id: crate::domain::TaskId::from_uuid(Uuid::from_bytes([
-                0x01, 0x81, 0x11, 0xd9, 0x4d, 0xe9, 0x8a, 0x78, 0x1c, 0x3f, 0x9b, 0x2a, 0x6e,
-                0x4d, 0x55, 0x07,
+                0x01, 0x81, 0x11, 0xd9, 0x4d, 0xe9, 0x8a, 0x78, 0x1c, 0x3f, 0x9b, 0x2a, 0x6e, 0x4d,
+                0x55, 0x07,
             ])),
-            title: "héllo — " + &"w".repeat(150),
+            title: format!("héllo — {}", "w".repeat(150)),
             description: Some("long text\nwith «quotes» & symbols".into()),
             assignee: Some("ada".into()),
             status: TaskStatus::InProcess,
@@ -234,19 +240,19 @@ mod tests {
     #[test]
     fn canonical_form_is_fixed_width_and_z() {
         assert_eq!(
-            to_canonical(instant("2026-12-01T09:00:00Z")),
+            to_canonical(&instant("2026-12-01T09:00:00Z")),
             "2026-12-01T09:00:00.000000000Z"
         );
         assert_eq!(
-            to_canonical(instant("2026-12-01T09:00:00.123456789Z")),
+            to_canonical(&instant("2026-12-01T09:00:00.123456789Z")),
             "2026-12-01T09:00:00.123456789Z"
         );
         assert_eq!(
-            to_canonical(instant("2026-12-01T09:00:00.123456789Z")).len(),
-            27
+            to_canonical(&instant("2026-12-01T09:00:00.123456789Z")).len(),
+            30
         );
         assert_eq!(
-            to_canonical(instant("9999-12-31T23:59:59.999999999Z")),
+            to_canonical(&instant("9999-12-31T23:59:59.999999999Z")),
             "9999-12-31T23:59:59.999999999Z"
         );
     }
@@ -257,8 +263,8 @@ mod tests {
         let b = instant("2026-12-01T09:00:01Z");
         let c = instant("2026-12-01T09:00:01.000000001Z");
         assert!(a < b && b < c);
-        assert!(to_canonical(a) < to_canonical(b));
-        assert!(to_canonical(b) < to_canonical(c));
+        assert!(to_canonical(&a) < to_canonical(&b));
+        assert!(to_canonical(&b) < to_canonical(&c));
     }
 
     #[test]
@@ -286,7 +292,7 @@ mod tests {
     fn id_from_bytes_rejects_wrong_length() {
         assert!(matches!(
             id_from_bytes(&[0u8; 15]),
-            StoreError::Driver { .. }
+            Err(StoreError::Driver { .. })
         ));
     }
 

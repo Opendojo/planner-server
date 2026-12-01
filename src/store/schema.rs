@@ -44,32 +44,72 @@ pub struct Column {
 /// The order of this list **is** the column order of the SQL table and of
 /// [`TaskRow`](crate::store::mapping::TaskRow).
 pub const COLUMNS: &[Column] = &[
-    Column { name: "id", duckdb: "BLOB", postgres: "uuid", nullable: false },
-    Column { name: "title", duckdb: "VARCHAR", postgres: "text", nullable: false },
-    Column { name: "description", duckdb: "VARCHAR", postgres: "text", nullable: true },
+    Column {
+        name: "id",
+        duckdb: "BLOB",
+        postgres: "uuid",
+        nullable: false,
+    },
+    Column {
+        name: "title",
+        duckdb: "VARCHAR",
+        postgres: "text",
+        nullable: false,
+    },
+    Column {
+        name: "description",
+        duckdb: "VARCHAR",
+        postgres: "text",
+        nullable: true,
+    },
     Column {
         name: "assignee",
         duckdb: "VARCHAR",
         postgres: "text",
         nullable: true,
     },
-    Column { name: "status", duckdb: "VARCHAR", postgres: "text", nullable: false },
-    Column { name: "substate", duckdb: "VARCHAR", postgres: "text", nullable: false },
-    Column { name: "reason", duckdb: "VARCHAR", postgres: "text", nullable: true },
+    Column {
+        name: "status",
+        duckdb: "VARCHAR",
+        postgres: "text",
+        nullable: false,
+    },
+    Column {
+        name: "substate",
+        duckdb: "VARCHAR",
+        postgres: "text",
+        nullable: false,
+    },
+    Column {
+        name: "reason",
+        duckdb: "VARCHAR",
+        postgres: "text",
+        nullable: true,
+    },
     Column {
         name: "priority",
         duckdb: "INTEGER",
         postgres: "smallint",
         nullable: false,
     },
-    Column { name: "due", duckdb: "VARCHAR", postgres: "text", nullable: true },
+    Column {
+        name: "due",
+        duckdb: "VARCHAR",
+        postgres: "text",
+        nullable: true,
+    },
     Column {
         name: "estimated_duration",
         duckdb: "VARCHAR",
         postgres: "text",
         nullable: true,
     },
-    Column { name: "version", duckdb: "BIGINT", postgres: "bigint", nullable: false },
+    Column {
+        name: "version",
+        duckdb: "BIGINT",
+        postgres: "bigint",
+        nullable: false,
+    },
     Column {
         name: "created_at",
         duckdb: "VARCHAR",
@@ -103,10 +143,7 @@ pub fn column_list() -> String {
 /// the domain enum is the single source of truth; a new status value lands
 /// in the `domain` PR and is picked up here automatically).
 pub fn status_tokens() -> Vec<&'static str> {
-    TaskStatus::all()
-        .iter()
-        .map(|s| s.as_token())
-        .collect()
+    TaskStatus::all().iter().map(|s| s.as_token()).collect()
 }
 
 /// All substate tokens (RFC 10051 `SUBSTATE`).
@@ -133,9 +170,13 @@ fn check_in(column: &str, values: &[&str]) -> String {
 }
 
 /// The full `CREATE TABLE tasks` DDL for one dialect: the [`COLUMNS`]
-/// definitions plus `PRIMARY KEY (id)`, `CHECK` constraints on
-/// `status`/`substate` (derived from the domain vocabulary) and on
-/// `priority` (1..=9).
+/// definitions plus key and `CHECK` constraints on `status`/`substate`
+/// (derived from the domain vocabulary) and on `priority` (1..=9).
+///
+/// The key is dialect-specific: PostgreSQL gets `PRIMARY KEY (id)`; DuckDB's
+/// `CREATE TABLE` does not parse a `PRIMARY KEY` clause, so it gets a
+/// column-level `UNIQUE` on `id` — both enforce the same no-duplicates
+/// guarantee (the backend's `sync_row` delete-then-insert replaces by key).
 pub fn create_table_sql(dialect: Dialect) -> String {
     let mut columns = Vec::new();
     for c in COLUMNS {
@@ -147,12 +188,15 @@ pub fn create_table_sql(dialect: Dialect) -> String {
             "status" => def.push_str(&format!(" {}", check_in(c.name, &status_tokens()))),
             "substate" => def.push_str(&format!(" {}", check_in(c.name, &substate_tokens()))),
             "priority" => def.push_str(" CHECK (priority BETWEEN 1 AND 9)"),
+            "id" if dialect == Dialect::DuckDb => def.push_str(" UNIQUE"),
             _ => {}
         }
         columns.push(def);
     }
     let mut sql = format!("CREATE TABLE tasks (\n{}\n", columns.join(",\n"));
-    sql.push_str("    PRIMARY KEY (id)\n");
+    if dialect == Dialect::Postgres {
+        sql.push_str("    PRIMARY KEY (id)\n");
+    }
     sql.push(')');
     sql
 }
@@ -188,7 +232,10 @@ mod tests {
         let nullable: Vec<_> = COLUMNS.iter().map(|c| c.nullable).collect();
         assert_eq!(
             nullable,
-            [false, false, true, true, false, false, true, false, true, true, false, false, false, true]
+            [
+                false, false, true, true, false, false, true, false, true, true, false, false,
+                false, true
+            ]
         );
     }
 
@@ -204,12 +251,26 @@ mod tests {
     fn checks_are_derived_from_the_domain() {
         let sql = create_table_sql(Dialect::DuckDb);
         for status in TaskStatus::all() {
-            assert!(sql.contains(&format!("'{}'", status.as_token())), "missing {status:?}");
+            assert!(
+                sql.contains(&format!("'{}'", status.as_token())),
+                "missing {status:?}"
+            );
         }
         for token in ["OK", "ERROR", "SUSPENDED"] {
             assert!(sql.contains(&format!("'{token}'")));
         }
-        assert!(sql.contains("PRIMARY KEY (id)"));
+        // DuckDB's CREATE TABLE has no PRIMARY KEY clause — the key is a
+        // column-level UNIQUE there; postgres keeps the table-level PK.
+        assert!(
+            !sql.contains("PRIMARY KEY"),
+            "duckdb has no PRIMARY KEY clause"
+        );
+        assert!(
+            sql.contains("UNIQUE"),
+            "duckdb enforces the key with UNIQUE"
+        );
+        let pg = create_table_sql(Dialect::Postgres);
+        assert!(pg.contains("PRIMARY KEY (id)"));
         assert!(sql.contains("CHECK (priority BETWEEN 1 AND 9)"));
     }
 

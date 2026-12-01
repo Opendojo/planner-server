@@ -313,11 +313,21 @@ mod tests {
     fn dsn_rules_and_redaction() {
         // In-memory is a data-loss trap — always rejected.
         assert!(cfg(&[(VAR_DSN, "duckdb:")]).is_err());
-        // A postgres DSN without the feature is a clean error…
-        let err = cfg(&[(VAR_DSN, "postgres://u:secretpw@db:5432/planner")]).unwrap_err();
-        assert!(matches!(err, ConfigError::PostgresNotBuilt), "{err}");
-        // …and the password never leaks into the message.
-        assert!(!err.to_string().contains("secretpw"));
+        // A `postgres://` DSN is feature-dependent:
+        let parsed = cfg(&[(VAR_DSN, "postgres://u:secretpw@db:5432/planner")]);
+        #[cfg(not(feature = "postgres"))]
+        {
+            // …without the feature it is a clean error…
+            let err = parsed.unwrap_err();
+            assert!(matches!(err, ConfigError::PostgresNotBuilt), "{err}");
+            // …and the password never leaks into the message.
+            assert!(!err.to_string().contains("secretpw"));
+        }
+        #[cfg(feature = "postgres")]
+        {
+            // …with it, it parses into `Dsn::Postgres` (G6 builds from it).
+            assert!(matches!(parsed.unwrap().dsn, Dsn::Postgres { .. }));
+        }
         // A malformed postgres URL (single colon) must also be redacted.
         let err = parse_dsn_string("postgres:u:secretpw@host")
             .unwrap_err()

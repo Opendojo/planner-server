@@ -3,11 +3,12 @@
 **planner-server** is a secure, standards-first HTTP API server that stores
 **planned tasks** and exposes them to a separate front-end application.
 
-> **Status: G2 complete.** The project documentation, the package scaffold,
+> **Status: G3 complete.** The project documentation, the package scaffold,
 > the pure domain core (task model, status vocabulary, transitions,
-> validation, UUIDv7 IDs, RFC 3339 times) and the configuration / API-key
-> layer are implemented and tested (60 unit tests); the API and storage
-> layers follow. Everything is built **test-first**, following the structure
+> validation, UUIDv7 IDs, RFC 3339 times), the configuration / API-key
+> layer, and the storage layer (DuckDB + Parquet default backend,
+> PostgreSQL stub) are implemented and tested (110 tests); the API layer
+> follows. Everything is built **test-first**, following the structure
 > and binding rules in [AGENTS.md](AGENTS.md); the build plan lives in
 > [TASKS.md](TASKS.md). Sections marked `TODO` are the remaining decisions
 > for the maintainer to fill in.
@@ -280,7 +281,7 @@ switching storage is a **configuration change, not a code change** — one
 ```
 PLANNER_DSN=duckdb:tasks.parquet                          # default
 PLANNER_DSN=duckdb:/var/lib/planner/tasks.parquet         # absolute path
-PLANNER_DSN=postgres://user:pass@host:5432/planner        # --features postgres (G6)
+PLANNER_DSN=postgres://user:pass@host:5432/planner        # --features postgres (stub until G6)
 ```
 
 Relative paths resolve against `PLANNER_DATA_DIR`; in-memory `duckdb:` is
@@ -288,30 +289,37 @@ refused (data loss). A Postgres URL may contain credentials — it is never
 logged, and a build without the `postgres` feature fails fast at startup
 with a clean error.
 
+Writes are **atomic** (ADR-0007): the whole dataset lives in memory and is
+persisted as `tasks.parquet.tmp` + an atomic rename — a reader never sees a
+partially written file, and a backup is a plain file copy (runbook: TODO).
+
 The column layout is deliberately SQL-compatible so the two backends stay in
-lockstep (single source of truth: `src/store/schema.rs`):
+lockstep (single source of truth: `src/store/schema.rs`). All string
+columns are untyped `VARCHAR`/`text` — length and vocabulary checks are
+enforced by the domain layer, not the database. Timestamps are stored as
+canonical RFC 3339 `Z` strings (ADR-0002), so comparison is lexicographic:
 
 | Column | Parquet | PostgreSQL |
 |---|---|---|
-| `id` | `BYTEA(16)` | `uuid` |
+| `id` | `BLOB(16)` | `uuid` |
 | `title` | `VARCHAR` | `text` |
 | `description` | `VARCHAR` | `text` |
 | `assignee` | `VARCHAR` | `text` |
-| `status` | `VARCHAR` (CHECK) | `text` (CHECK) |
-| `substate` | `VARCHAR` (CHECK) | `text` (CHECK) |
+| `status` | `VARCHAR` | `text` |
+| `substate` | `VARCHAR` | `text` |
 | `reason` | `VARCHAR` | `text` |
 | `priority` | `INTEGER` | `smallint` |
-| `due` | `TIMESTAMP` (UTC) | `timestamptz` |
-| `estimated_duration` | `VARCHAR` (ISO 8601) | `interval` (TODO: confirm) |
+| `due` | `VARCHAR` (RFC 3339) | `text` |
+| `estimated_duration` | `VARCHAR` (ISO 8601) | `text` |
 | `version` | `BIGINT` | `bigint` |
-| `created_at` / `updated_at` / `completed_at` | `TIMESTAMP` (UTC) | `timestamptz` |
+| `created_at` / `updated_at` / `completed_at` | `VARCHAR` (RFC 3339) | `text` |
 
-A shared **contract test suite** runs against every backend — this is what
-guarantees the switch stays safe (see [AGENTS.md §12](AGENTS.md#12-testing-policy-tdd)).
-
-> **TODO:** v1 write strategy — proposal: whole-file rewrite inside a
-> DuckDB transaction (temp file + atomic rename). Add a compaction /
-> rotation policy when the file grows; decide by ADR.
+A shared **contract test suite** (`tests/backend_contract.rs`) runs against
+every backend — this is what guarantees the switch stays safe (see
+[AGENTS.md §12](AGENTS.md#12-testing-policy-tdd)). The v1 write strategy is
+settled: atomic whole-file rewrite inside one transaction
+([ADR-0007](docs/adr/0007-atomic-whole-file-rewrite.md)) — a compaction /
+rotation policy is a later ADR, triggered only if the dataset outgrows it.
 
 ## Deployment
 

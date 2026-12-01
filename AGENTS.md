@@ -14,10 +14,11 @@ OpenAPI 3.2). Default storage: one Apache Parquet file through DuckDB,
 swappable to PostgreSQL via configuration. There is **no front-end in this
 repository**.
 
-**Current state: G2 complete.** The pure domain core (G1) and the
-configuration / API-key layer (G2) are implemented and tested (60 unit
-tests, all CI gates green); `main.rs` manages keys and prints a banner
-until G5. Next: **G3** — the storage layer (see [TASKS.md](TASKS.md)).
+**Current state: G3 complete.** The pure domain core (G1), the
+configuration / API-key layer (G2), and the storage layer (G3 — DuckDB
+default backend, PostgreSQL stub) are implemented and tested (110 tests,
+all CI gates green); `main.rs` manages keys and prints a banner until G5.
+Next: **G4** — the API layer (see [TASKS.md](TASKS.md)).
 
 ## 2. Non-negotiables
 
@@ -235,9 +236,10 @@ Routes (full table: [README §API overview](README.md#api-overview)):
   Backends are selected by `PLANNER_DSN` — the DSN **scheme** picks the
   backend (`duckdb:…` default; `postgres://…` requires the `postgres`
   feature); postgres is a stub until G6.
-- **Atomic writes** (v1 proposal — TODO confirm): write
-  `tasks.parquet.tmp` inside the transaction, then `rename` over the
-  original. No partially written file is ever visible.
+- **Atomic writes** ([ADR-0007](docs/adr/0007-atomic-whole-file-rewrite.md)): the
+  whole dataset is rewritten to `tasks.parquet.tmp` inside the
+  transaction, then `rename`d over the original. No partially written
+  file is ever visible.
 - The column schema lives **once** in `src/store/schema.rs` and
   feeds both the parquet writer and the SQL DDL — parquet and postgres MUST
   stay in lockstep (types table: [README §Storage](README.md#storage)).
@@ -357,7 +359,7 @@ file + README → implement test-first.
 | 4 | Assignee model | free-form string; user/ID references later | **open** |
 | 5 | API-key scopes | `read` / `write` | done (G2) | locked |
 | 6 | OpenAPI: utoipa-generated vs hand-maintained YAML | utoipa | confirm |
-| 7 | Parquet write / compaction strategy | atomic whole-file rewrite (v1) | **open** |
+| 7 | Parquet write / compaction strategy | atomic whole-file rewrite | done (G3) — [ADR-0007](docs/adr/0007-atomic-whole-file-rewrite.md) | locked |
 | 8 | Rate-limit algorithm + defaults | token bucket 50 rps / burst 100 | **open** |
 | 9 | Coverage thresholds | 90 / 80 / 70 / 80 | **open** |
 | 10 | CI provider + pipeline | GitHub Actions | **open** |
