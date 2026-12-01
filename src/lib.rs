@@ -18,5 +18,5 @@
 
 pub mod config;
 pub mod domain;
-// G3: pub mod store;
+pub mod store;
 // G4: pub mod api;

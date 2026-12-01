@@ -9,7 +9,7 @@ use thiserror::Error;
 use crate::domain::status::{Substate, TaskStatus};
 
 /// A domain validation / invariant violation.
-#[derive(Debug, Error, PartialEq)]
+#[derive(Debug, Error, PartialEq, Eq)]
 pub enum DomainError {
     /// A value is blank where content is required.
     #[error("{field} must not be blank")]
