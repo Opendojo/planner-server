@@ -7,4 +7,5 @@
 //! handler submodules land in their own G4 sub-tasks.
 
 pub mod auth;
+pub mod jsonapi;
 pub mod router;

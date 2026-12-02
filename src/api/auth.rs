@@ -7,7 +7,6 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use serde_json::json;
 
 use crate::config::keys::{KeysFile, Scope};
 
@@ -40,7 +39,12 @@ pub async fn bearer_auth(State(keys): State<KeysFile>, req: Request, next: Next)
     } else {
         (
             StatusCode::UNAUTHORIZED,
-            Json(json!({ "status": "unauthorized" })),
+            Json(super::jsonapi::error_body(
+                401,
+                "unauthorized",
+                "Unauthorized",
+                "Missing or invalid Bearer key",
+            )),
         )
             .into_response()
     }

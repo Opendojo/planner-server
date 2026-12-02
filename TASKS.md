@@ -102,12 +102,12 @@ defaults. Closed: #5 scopes (locked in G2) and #6 OpenAPI (utoipa 5 / 3.1 —
 
 - [x] ADR-0009 (OpenAPI 3.1 via utoipa 5) + AGENTS/README/CHANGELOG updates
       — docs-only checkpoint, committed before any G4 code
-- [ ] `tests/api.rs` — wire-level integration (media types, status codes,
+- [x] `tests/api.rs` — wire-level integration (media types, status codes,
       error shapes)
-- [ ] `api/router.rs` — `/healthz`, `/readyz`, `/api/v1/*`
-- [ ] `api/auth.rs` — Bearer extraction → key lookup → scopes
+- [x] `api/router.rs` — `/healthz`, `/readyz`, `/api/v1/*`
+- [x] `api/auth.rs` — Bearer extraction → key lookup → scopes
 - [ ] `api/rate_limit.rs` — per-key token bucket → `429` + `Retry-After`
-- [ ] `api/jsonapi.rs` — resource envelope, `page[]`, error objects
+- [x] `api/jsonapi.rs` — resource envelope, `page[]`, error objects
 - [ ] `api/error.rs` — `ApiError` → JSON:API + RFC 9457 mapping
 - [ ] `api/handlers/{tasks,health}.rs` — CRUD + ETag/`If-Match`
 - [ ] `api/openapi.rs` + `openapi/planner.openapi.yaml` (drift check)
