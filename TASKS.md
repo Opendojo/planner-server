@@ -81,7 +81,8 @@ the graph is the domain's (G1); the database stores plain strings.
 - [x] gates green; CHANGELOG
 - [x] ADRs: 0006 (shared schema), 0007 (write strategy); restored the
       missing 0002 (canonical timestamps)
-- ⏸ checkpoint (asks: #2 axum? #6 utoipa? #8 rate limit? — all gate G4)
+- ⏸ checkpoint (asks: #2 axum? #8 rate limit? — gate G4; #6 utoipa closed
+  by ADR-0009)
 
 **G3 done (2026-12-31).** 110 tests (76 lib + 7 integration + 28 contract;
 +2 with the `postgres` feature); all gates green in both feature
@@ -89,9 +90,12 @@ configurations.
 
 ## G4 — API layer
 
-Needs decisions: **#2** HTTP framework (proposed: axum), **#5** scopes,
-**#6** OpenAPI (proposed: utoipa-generated)
+Needs decisions: **#2** HTTP framework (proposed: axum), **#8** rate-limit
+defaults. Closed: #5 scopes (locked in G2) and #6 OpenAPI (utoipa 5 / 3.1 —
+[ADR-0009](docs/adr/0009-openapi-3-1-via-utoipa-5.md)).
 
+- [x] ADR-0009 (OpenAPI 3.1 via utoipa 5) + AGENTS/README/CHANGELOG updates
+      — docs-only checkpoint, committed before any G4 code
 - [ ] `api/router.rs` — `/healthz`, `/readyz`, `/api/v1/*`
 - [ ] `api/auth.rs` — Bearer extraction → key lookup → scopes
 - [ ] `api/rate_limit.rs` — per-key token bucket → `429` + `Retry-After`
@@ -136,7 +140,7 @@ Needs decisions: **#1** license, **#9** coverage, **#10** CI, **#11** Docker,
 | 3 | Status set + transition graph | §7 table | G3 |
 | 5 | API-key scopes | `read` / `write` | G2 |
 | 2 | HTTP framework | axum | G4 |
-| 6 | OpenAPI utoipa vs manual | utoipa | G4 |
+| 6 | OpenAPI utoipa vs manual; 3.1 vs 3.2 | utoipa 5 / 3.1 | G4 — locked (ADR-0009) |
 | 7 | Parquet write / compaction | atomic whole-file rewrite | G3 |
 | 8 | Rate limit | token bucket 50 rps / burst 100 | G4 |
 | 12 | Observability | tracing → stdout | G5 |

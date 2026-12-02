@@ -10,7 +10,7 @@ file carries the rules.
 `planner-server` is a Rust HTTP API server that stores **planned tasks**
 (title, description, assignee, status, due, priority, …) and serves them to
 an **external front-end** through a standards-based API (JSON:API 1.1 +
-OpenAPI 3.2). Default storage: one Apache Parquet file through DuckDB,
+OpenAPI 3.1). Default storage: one Apache Parquet file through DuckDB,
 swappable to PostgreSQL via configuration. There is **no front-end in this
 repository**.
 
@@ -199,7 +199,7 @@ human summary is in [README §Standards](README.md#standards--compliance).
 | HTTP | RFC 9110 / RFC 9112 | methods & status codes per RFC; `ETag` on task GETs; `If-Match` required on writes (absent → `400`, mismatch → `412`); `Retry-After` on `429` |
 | TLS | RFC 8446 | 1.3 only (rustls); plaintext is a dev-only escape hatch, refused in production |
 | JSON:API | v1.1 | media type `application/vnd.api+json` for task payloads; resource envelope on all responses; `errors` member for failures; `page[number]` / `page[size]` for pagination |
-| OpenAPI | 3.2 (3.2.1) | `openapi/planner.openapi.yaml` is the contract; generated from code (utoipa — TODO confirm); CI fails on drift |
+| OpenAPI | 3.1 (3.1.0) | `openapi/planner.openapi.yaml` is the contract; generated from code (utoipa 5, [ADR-0009](docs/adr/0009-openapi-3-1-via-utoipa-5.md)); CI fails on drift |
 | Problem Details | RFC 9457 | error members: `type` URI (`https://…/errors/<kebab-name>`), `title`, `status`, `detail`, `instance` |
 | UUID | RFC 9562 | task IDs are **v7**; generated server-side only (v1 rejects client IDs) |
 | Date/Time | RFC 3339 | all timestamps UTC with `Z` suffix |
@@ -305,7 +305,7 @@ revoked keys → `401`.
   pinned in `Cargo.lock`): `tokio`, `axum` (TODO: confirm framework),
   `hyper`, `tower`, `serde` + `serde_json`, `thiserror`, `uuid` (v7),
   `chrono`, `duckdb`, `rustls` + `tokio-rustls`, `tower-http`, `utoipa`
-  (TODO), `tracing` + `tracing-subscriber`, `sha2`, `constant_time_eq`.
+  (ADR-0009), `tracing` + `tracing-subscriber`, `sha2`, `constant_time_eq`.
 
 ## 14. Changelog
 
@@ -358,7 +358,7 @@ file + README → implement test-first.
 | 3 | Final status set + transition graph | §7 table | **open** |
 | 4 | Assignee model | free-form string; user/ID references later | **open** |
 | 5 | API-key scopes | `read` / `write` | done (G2) | locked |
-| 6 | OpenAPI: utoipa-generated vs hand-maintained YAML | utoipa | confirm |
+| 6 | OpenAPI: utoipa-generated vs hand-maintained YAML; 3.1 vs 3.2 | utoipa 5, OpenAPI 3.1 | done (G4) — [ADR-0009](docs/adr/0009-openapi-3-1-via-utoipa-5.md) | locked |
 | 7 | Parquet write / compaction strategy | atomic whole-file rewrite | done (G3) — [ADR-0007](docs/adr/0007-atomic-whole-file-rewrite.md) | locked |
 | 8 | Rate-limit algorithm + defaults | token bucket 50 rps / burst 100 | **open** |
 | 9 | Coverage thresholds | 90 / 80 / 70 / 80 | **open** |

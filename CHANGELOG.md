@@ -20,7 +20,7 @@ No dated sections yet — the first release creates the first dated entry.
   versioning, the default DuckDB backend over
   `$PLANNER_DATA_DIR/tasks.parquet` (atomic whole-file rewrite,
   [ADR-0007](docs/adr/0007-atomic-whole-file-rewrite.md)), the shared
-  single-source column schema ([ADR-0006](docs/adr/0006-shared-column-schema.md)),
+  single-source column schema ([ADR-0006](docs/adr/0006-parquet-file-storage.md)),
   the `postgres` cargo feature (stub until G6), and the backend contract
   suite (`tests/backend_contract.rs`, 28 tests) that pins every backend.
 
@@ -45,7 +45,7 @@ No dated sections yet — the first release creates the first dated entry.
 - Project documentation: `README.md` (installation, usage, standards,
   security) and `AGENTS.md` (binding rules: module-tree architecture,
   standards baseline, TDD policy, open decisions).
-- Standards baseline: JSON:API 1.1, OpenAPI 3.2, iCalendar `VTODO` task
+- Standards baseline: JSON:API 1.1, OpenAPI 3.1, iCalendar `VTODO` task
   status (RFC 5545 as extended by RFC 10051), UUIDv7 (RFC 9562), problem
   details (RFC 9457), TLS 1.3 (RFC 8446), Bearer API keys
   (RFC 6749/6750/8725).
@@ -53,3 +53,9 @@ No dated sections yet — the first release creates the first dated entry.
   (`domain` / `store` / `api` / `config`); DuckDB + Parquet default
   storage, swappable to PostgreSQL by configuration.
 - This changelog, maintained per Keep a Changelog.
+
+### Changed
+
+- OpenAPI standard: 3.2 → **3.1** (v3.1.0), generated with **utoipa 5** —
+  [ADR-0009](docs/adr/0009-openapi-3-1-via-utoipa-5.md); AGENTS.md §8/§16
+  and the README standards updated to match.

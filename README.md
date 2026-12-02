@@ -88,7 +88,7 @@ The same list, plus the binding rules for implementation, is in
 | HTTP/1.1 | [RFC 9112] | transport (HTTP/2 per RFC 9113 where negotiated) |
 | TLS 1.3 | [RFC 8446] | mandatory transport encryption |
 | JSON:API | [JSON:API v1.1] | resource envelope (`data`/`attributes`/`links`), error objects, page pagination; media type `application/vnd.api+json` |
-| OpenAPI | [OpenAPI 3.2] | machine-readable public contract, maintained in `openapi/` |
+| OpenAPI | [OpenAPI 3.1] | machine-readable public contract, maintained in `openapi/` |
 | Problem Details | [RFC 9457] | error model: `type` URI, `title`, `status`, `detail`, `instance` |
 | UUIDs | [RFC 9562] (obsoletes RFC 4122), version 7 | time-ordered task identifiers |
 | Date/Time | [RFC 3339] | all timestamps (UTC, `Z` suffix) |
@@ -104,7 +104,7 @@ The same list, plus the binding rules for implementation, is in
 | Changelog | Keep a Changelog 1.1.0 + SemVer 2.0.0 | `CHANGELOG.md` format; versioning must match `Cargo.toml` |
 
 [JSON:API v1.1]: https://jsonapi.org/format/
-[OpenAPI 3.2]: https://spec.openapis.org/oas/v3.2.html (3.2.1, 2026-09)
+[OpenAPI 3.1]: https://spec.openapis.org/oas/v3.1.html (3.1.0, 2024-03)
 [Parquet spec]: https://parquet.apache.org/docs/
 
 > **Why iCalendar for a task API?** RFC 5545 (iCalendar) defines `VTODO` —
@@ -176,7 +176,7 @@ set `completed_at`; any transition MAY carry a `reason` (RFC 10051);
 ## API overview
 
 The API is versioned under **`/api/v1`**. The machine-readable contract is
-`openapi/planner.openapi.yaml` (OpenAPI 3.2), also served at
+`openapi/planner.openapi.yaml` (OpenAPI 3.1), also served at
 `GET /api/v1/openapi.json`; it is the **source of truth** — the table below
 is a human preview.
 
