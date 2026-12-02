@@ -79,7 +79,15 @@ async fn task_and_openapi_routes_answer_501_while_scaffolded() {
             )
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::NOT_IMPLEMENTED);
+        // Task CRUD routes sit behind Bearer auth → unauthenticated → 401.
+        // The OpenAPI doc route is not task-scoped → falls through to the
+        // placeholder → 501.
+        let expected = if uri.starts_with("/api/v1/tasks") {
+            StatusCode::UNAUTHORIZED
+        } else {
+            StatusCode::NOT_IMPLEMENTED
+        };
+        assert_eq!(response.status(), expected);
     }
 }
 

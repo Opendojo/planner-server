@@ -6,4 +6,5 @@
 //! `/api/v1/*` placeholder routes. The auth / rate-limit / JSON:API / error /
 //! handler submodules land in their own G4 sub-tasks.
 
+pub mod auth;
 pub mod router;

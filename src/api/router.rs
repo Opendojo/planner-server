@@ -3,13 +3,12 @@
 
 use axum::Json;
 use axum::Router;
-use axum::extract::Request;
-use axum::http::HeaderMap;
 use axum::http::StatusCode;
-use axum::http::header::AUTHORIZATION;
-use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
+use axum::response::IntoResponse;
 use serde_json::json;
+
+use super::auth::bearer_auth;
+use crate::config::keys::KeysFile;
 
 /// Liveness probe path — unauthenticated by design (README §API overview).
 pub const HEALTHZ_PATH: &str = "/healthz";
@@ -23,15 +22,21 @@ pub const API_V1_PREFIX: &str = "/api/v1";
 /// Build the axum [`Router`] serving the health probes and the
 /// `/api/v1/*` routes.
 pub fn router() -> Router {
+    router_with_keys(KeysFile::new_empty())
+}
+
+/// Build the axum [`Router`] serving the health probes and the
+/// `/api/v1/*` task routes behind real Bearer authentication.
+pub fn router_with_keys(keys: KeysFile) -> Router {
     Router::new()
         .route(HEALTHZ_PATH, axum::routing::get(liveness))
         .route(READYZ_PATH, axum::routing::get(readiness))
-        .nest(API_V1_PREFIX, api_v1())
+        .nest(API_V1_PREFIX, task_routes(keys))
 }
 
-/// The `/api/v1` route group: task CRUD placeholders and the OpenAPI route.
-fn api_v1() -> Router {
-    Router::new()
+/// The `/api/v1` task route group: task CRUD placeholders and the OpenAPI route.
+fn task_routes(keys: KeysFile) -> Router {
+    let app = Router::<KeysFile>::new()
         .route(
             "/tasks",
             axum::routing::get(task_placeholder).post(task_placeholder),
@@ -42,8 +47,12 @@ fn api_v1() -> Router {
                 .patch(task_placeholder)
                 .delete(task_placeholder),
         )
-        .route("/openapi.json", axum::routing::get(task_placeholder))
-        .layer(axum::middleware::from_fn(bearer_auth))
+        .route("/openapi.json", axum::routing::get(task_placeholder));
+    app.layer(axum::middleware::from_fn_with_state(
+        keys.clone(),
+        bearer_auth,
+    ))
+    .with_state(keys)
 }
 
 /// Liveness probe handler — the process answers; storage is checked by
@@ -55,19 +64,6 @@ async fn liveness() -> impl IntoResponse {
 /// Readiness probe handler — the process is ready to serve task traffic.
 async fn readiness() -> impl IntoResponse {
     (StatusCode::OK, Json(json!({ "status": "ready" })))
-}
-
-async fn bearer_auth(req: Request, next: Next) -> Response {
-    let path = req.uri().path().to_string();
-    if !path.starts_with("/tasks") {
-        let response = next.run(req).await;
-        return response;
-    }
-    let has_auth = req.headers().contains_key(AUTHORIZATION);
-    if !has_auth {
-        return (StatusCode::UNAUTHORIZED, HeaderMap::new()).into_response();
-    }
-    next.run(req).await
 }
 
 /// Placeholder for every task / OpenAPI route — real handlers land in the
@@ -132,10 +128,18 @@ mod tests {
                 )
                 .await
                 .unwrap();
+            // Task CRUD routes sit behind Bearer auth → unauthenticated → 401.
+            // The OpenAPI doc route is not task-scoped → falls through to the
+            // placeholder → 501.
+            let expected = if uri.starts_with("/api/v1/tasks") {
+                StatusCode::UNAUTHORIZED
+            } else {
+                StatusCode::NOT_IMPLEMENTED
+            };
             assert_eq!(
                 response.status(),
-                StatusCode::NOT_IMPLEMENTED,
-                "GET {uri} must answer 501 while scaffolded"
+                expected,
+                "GET {uri} must answer {expected:?} while scaffolded"
             );
         }
     }
