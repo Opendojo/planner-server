@@ -8,6 +8,7 @@ use axum::response::IntoResponse;
 use serde_json::json;
 
 use super::auth::bearer_auth;
+use super::rate_limit::{RateLimiter, rate_limit};
 use crate::config::keys::KeysFile;
 
 /// Liveness probe path — unauthenticated by design (README §API overview).
@@ -22,20 +23,21 @@ pub const API_V1_PREFIX: &str = "/api/v1";
 /// Build the axum [`Router`] serving the health probes and the
 /// `/api/v1/*` routes.
 pub fn router() -> Router {
-    router_with_keys(KeysFile::new_empty())
+    router_with_keys(KeysFile::new_empty(), RateLimiter::new(50.0, 100.0))
 }
 
 /// Build the axum [`Router`] serving the health probes and the
-/// `/api/v1/*` task routes behind real Bearer authentication.
-pub fn router_with_keys(keys: KeysFile) -> Router {
+/// `/api/v1/*` task routes behind Bearer authentication and rate limiting.
+pub fn router_with_keys(keys: KeysFile, limiter: RateLimiter) -> Router {
     Router::new()
         .route(HEALTHZ_PATH, axum::routing::get(liveness))
         .route(READYZ_PATH, axum::routing::get(readiness))
-        .nest(API_V1_PREFIX, task_routes(keys))
+        .nest(API_V1_PREFIX, task_routes(keys, limiter))
 }
 
-/// The `/api/v1` task route group: task CRUD placeholders and the OpenAPI route.
-fn task_routes(keys: KeysFile) -> Router {
+/// The `/api/v1` task route group: task CRUD placeholders, OpenAPI route,
+/// Bearer auth and rate limiting.
+fn task_routes(keys: KeysFile, limiter: RateLimiter) -> Router {
     let app = Router::<KeysFile>::new()
         .route(
             "/tasks",
@@ -48,11 +50,12 @@ fn task_routes(keys: KeysFile) -> Router {
                 .delete(task_placeholder),
         )
         .route("/openapi.json", axum::routing::get(task_placeholder));
-    app.layer(axum::middleware::from_fn_with_state(
+    let app = app.layer(axum::middleware::from_fn_with_state(
         keys.clone(),
         bearer_auth,
-    ))
-    .with_state(keys)
+    ));
+    app.layer(axum::middleware::from_fn_with_state(limiter, rate_limit))
+        .with_state(keys)
 }
 
 /// Liveness probe handler — the process answers; storage is checked by

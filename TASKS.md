@@ -106,7 +106,7 @@ defaults. Closed: #5 scopes (locked in G2) and #6 OpenAPI (utoipa 5 / 3.1 —
       error shapes)
 - [x] `api/router.rs` — `/healthz`, `/readyz`, `/api/v1/*`
 - [x] `api/auth.rs` — Bearer extraction → key lookup → scopes
-- [ ] `api/rate_limit.rs` — per-key token bucket → `429` + `Retry-After`
+- [x] `api/rate_limit.rs` — per-key token bucket → `429` + `Retry-After`
 - [x] `api/jsonapi.rs` — resource envelope, `page[]`, error objects
 - [ ] `api/error.rs` — `ApiError` → JSON:API + RFC 9457 mapping
 - [ ] `api/handlers/{tasks,health}.rs` — CRUD + ETag/`If-Match`

@@ -8,4 +8,5 @@
 
 pub mod auth;
 pub mod jsonapi;
+pub mod rate_limit;
 pub mod router;
