@@ -16,7 +16,7 @@
 //! is the composition root only; all behaviour lives in this library so the
 //! integration tests in `tests/` can import it.
 
+pub mod api;
 pub mod config;
 pub mod domain;
 pub mod store;
-// G4: pub mod api;

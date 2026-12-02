@@ -12,6 +12,11 @@ No dated sections yet — the first release creates the first dated entry.
 
 ### Added
 
+- G4: HTTP API layer scaffold — the `api` module façade plus the first axum
+  [`Router`](axum::Router) with unauthenticated liveness (`/healthz`) and
+  readiness (`/readyz`) probes plus `501` placeholders for every `/api/v1/*`
+  task / OpenAPI route (real handlers land in later G4 sub-tasks).
+
 - License: AGPL-3.0-or-later — the canonical text in `LICENSE` (ADR-0008,
   closing AGENTS.md §16#1) and a `CONTRIBUTING.md` guide (setup, TDD
   process, PR checklist, review process, license terms).
