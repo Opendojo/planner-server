@@ -3,8 +3,12 @@
 
 use axum::Json;
 use axum::Router;
+use axum::extract::Request;
+use axum::http::HeaderMap;
 use axum::http::StatusCode;
-use axum::response::IntoResponse;
+use axum::http::header::AUTHORIZATION;
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
 /// Liveness probe path — unauthenticated by design (README §API overview).
@@ -39,6 +43,7 @@ fn api_v1() -> Router {
                 .delete(task_placeholder),
         )
         .route("/openapi.json", axum::routing::get(task_placeholder))
+        .layer(axum::middleware::from_fn(bearer_auth))
 }
 
 /// Liveness probe handler — the process answers; storage is checked by
@@ -50,6 +55,19 @@ async fn liveness() -> impl IntoResponse {
 /// Readiness probe handler — the process is ready to serve task traffic.
 async fn readiness() -> impl IntoResponse {
     (StatusCode::OK, Json(json!({ "status": "ready" })))
+}
+
+async fn bearer_auth(req: Request, next: Next) -> Response {
+    let path = req.uri().path().to_string();
+    if !path.starts_with("/tasks") {
+        let response = next.run(req).await;
+        return response;
+    }
+    let has_auth = req.headers().contains_key(AUTHORIZATION);
+    if !has_auth {
+        return (StatusCode::UNAUTHORIZED, HeaderMap::new()).into_response();
+    }
+    next.run(req).await
 }
 
 /// Placeholder for every task / OpenAPI route — real handlers land in the
@@ -108,6 +126,7 @@ mod tests {
                     Request::builder()
                         .uri(uri)
                         .method("GET")
+                        .header(axum::http::header::AUTHORIZATION, "Bearer planner_test")
                         .body(Body::empty())
                         .unwrap(),
                 )
