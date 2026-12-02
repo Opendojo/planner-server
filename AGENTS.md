@@ -130,7 +130,7 @@ audit. CI provider: TODO (GitHub Actions assumed).
 
 ## 6. Architecture rules
 
-- **Layout (settled):** one package, module tree — `foo.rs` façade +
+- **Layout (settled)** ([ADR-0001](docs/adr/0001-single-crate-module-tree.md)): one package, module tree — `foo.rs` façade +
   `foo/` submodules (§3); no `mod.rs` files. Module dependencies follow the
   §3 graph, a **review-enforced convention** (no compiler check for
   intra-crate module graphs).
@@ -355,9 +355,9 @@ file + README → implement test-first.
 |---|---|---|---|
 | 1 | License | AGPL-3.0-or-later | done (G3) — `LICENSE` + ADR-0008 | locked |
 | 2 | HTTP framework | axum (tokio / hyper / tower) | confirm |
-| 3 | Final status set + transition graph | §7 table | **open** |
+| 3 | Final status set + transition graph | §7 table | **open** — vocabulary + graph adopted as proposed ([ADR-0003](docs/adr/0003-icalendar-status-vocabulary.md)); final confirmation pending |
 | 4 | Assignee model | free-form string; user/ID references later | **open** |
-| 5 | API-key scopes | `read` / `write` | done (G2) | locked |
+| 5 | API-key scopes | `read` / `write` | done (G2) — [ADR-0005](docs/adr/0005-api-key-storage.md) | locked |
 | 6 | OpenAPI: utoipa-generated vs hand-maintained YAML; 3.1 vs 3.2 | utoipa 5, OpenAPI 3.1 | done (G4) — [ADR-0009](docs/adr/0009-openapi-3-1-via-utoipa-5.md) | locked |
 | 7 | Parquet write / compaction strategy | atomic whole-file rewrite | done (G3) — [ADR-0007](docs/adr/0007-atomic-whole-file-rewrite.md) | locked |
 | 8 | Rate-limit algorithm + defaults | token bucket 50 rps / burst 100 | **open** |
@@ -367,7 +367,7 @@ file + README → implement test-first.
 | 12 | Observability | `tracing` → structured stdout; OTLP later | **open** |
 | 13 | E2E test layer (binary over a real port) | include | confirm |
 | 14 | Changelog release / tag ceremony | §14 proposed process (rename, bump, tag) | confirm |
-| 15 | `TaskId` wire form: canonical UUID **string** in JSON (serde_json is always "human-readable", even `to_vec`); 16-byte column mapping lives in the store layer | done (G1) | locked |
+| 15 | `TaskId` wire form: canonical UUID **string** in JSON (serde_json is always "human-readable", even `to_vec`); 16-byte column mapping lives in the store layer | done (G1) — [ADR-0004](docs/adr/0004-uuidv7-task-ids.md) | locked |
 | 16 | Time wire format: RFC 3339 `Z` suffix + minimal **lossless** fractional seconds (never truncated, round-trip safe) | done (G1) | locked |
 | 17 | A task may be **created** in any status except the terminal `ACTED` (creation ≠ a graph edge, but must not skip to terminal) | done (G1) | locked |
 | 18 | `ESTIMATED-DURATION` validation: hand-rolled minimal ISO 8601 (`[+-]P[nW][nD][T[nH][nM][nS]]]`, calendar `Y`/`M` rejected); no `chrono::Duration` dependency in the domain | done (G1) | locked |

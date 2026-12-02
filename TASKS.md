@@ -40,6 +40,10 @@ defaults?)
 **G1 done (2026-11-29).** 40 unit tests; fmt / clippy / tests / docs all
 green. Decisions recorded: AGENTS.md §16 #15–18 (`TaskId` wire form,
 lossless RFC 3339 fractions, creation-state rule, duration validator).
+ADRs 0001 (scaffold: single package + module tree), 0003 (status
+vocabulary) and 0004 (UUIDv7 TaskId) **reconstructed** 2026-12-02 — their
+original documents were lost with the wiped worktree (see their
+provenance sections).
 
 ## G2 — Config & key management
 
@@ -60,7 +64,9 @@ Needs decision: **#5** key scopes (proposed: `read` / `write`)
 **G2 done (2026-11-30).** 61 unit tests. §16#5 locked (`read` / `write`).
 Production rule: plaintext only on loopback. Deployment surface:
 `PLANNER_DSN` + `PLANNER_EXPOSURE`; README §Deployment documents the
-reverse-proxy and direct shapes.
+reverse-proxy and direct shapes. ADR 0005 (API-key storage: peppered
+SHA-256, constant-time lookup, shown once) **reconstructed** 2026-12-02 —
+original lost with the wiped worktree (see its provenance section).
 
 ## G3 — Storage
 
