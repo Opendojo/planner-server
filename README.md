@@ -32,6 +32,8 @@
   - [API overview](#api-overview)
   - [Storage](#storage)
   - [Deployment](#deployment)
+    - [Behind a reverse proxy (`PLANNER_EXPOSURE=proxy`, the default)](#behind-a-reverse-proxy-planner_exposureproxy-the-default)
+    - [Directly on the network (`PLANNER_EXPOSURE=direct`)](#directly-on-the-network-planner_exposuredirect)
   - [Security](#security)
   - [Installation](#installation)
   - [Usage](#usage)
@@ -538,7 +540,3 @@ This project is licensed under the **GNU Affero General Public License v3**
 - `CHANGELOG.md` — notable changes (Keep a Changelog 1.1.0)
 - `docs/adr/` — architecture decision records
 - `openapi/` — API contract (source of truth for the API surface)
-
-
-
-
