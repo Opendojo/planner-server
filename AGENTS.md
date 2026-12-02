@@ -37,6 +37,10 @@ Next: **G4** — the API layer (see [TASKS.md](TASKS.md)).
    one-time initialization with a message stating the invariant.
 6. **Small files.** One primary type/concern per file; aim for ≤ 200 lines.
    Never produce a 1000-line grab-bag — split it.
+7. **Session hygiene.** At session start, run `./script/files-checksum.sh`
+   and keep the output as a baseline; prefer it over repeated per-file
+   reads/line-counts for building a tree inventory. At session end, re-run
+   it and diff against the baseline to report exactly which files changed.
 
 ## 3. Repository map
 
@@ -48,6 +52,7 @@ planner-server/                  ← single Cargo package (library + binary)
 ├── .gitignore                   /target, /data, /config
 ├── openapi/planner.openapi.yaml ← source of truth for the API contract
 ├── docs/adr/                    ADR-0001-….md, one decision per file
+├── script/files-checksum.sh     sha256 of every file — integrity snapshot (session hygiene, §2/§5)
 ├── data/                        runtime: tasks.parquet, audit.jsonl (git-ignored)
 ├── src/
 │   ├── main.rs                  ← service: CLI, config, TLS, wiring, serve (no business logic)
@@ -122,6 +127,7 @@ codebase outgrows that discipline, split into a crate workspace via ADR
 | Docs | `cargo doc --no-deps` |
 | Coverage | `cargo llvm-cov` |
 | Regenerate API contract | `cargo run -- openapi` |
+| Integrity snapshot (session hygiene) | `./script/files-checksum.sh` |
 | Dependency audit | `cargo audit && cargo deny check` |
 
 **CI gates — ALL must pass before merge:** fmt check · clippy · tests ·
