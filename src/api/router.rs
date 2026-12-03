@@ -8,6 +8,7 @@ use axum::response::IntoResponse;
 use serde_json::json;
 
 use super::auth::bearer_auth;
+use super::error::ApiError;
 use super::rate_limit::{RateLimiter, rate_limit};
 use crate::config::keys::KeysFile;
 
@@ -72,10 +73,7 @@ async fn readiness() -> impl IntoResponse {
 /// Placeholder for every task / OpenAPI route — real handlers land in the
 /// later G4 sub-tasks (auth, JSON:API envelope, task handlers, OpenAPI).
 async fn task_placeholder() -> impl IntoResponse {
-    (
-        StatusCode::NOT_IMPLEMENTED,
-        Json(json!({ "status": "not-implemented" })),
-    )
+    ApiError::NotImplemented
 }
 
 #[cfg(test)]

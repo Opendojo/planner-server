@@ -12,10 +12,14 @@ No dated sections yet — the first release creates the first dated entry.
 
 ### Added
 
-- G4: HTTP API layer scaffold — the `api` module façade plus the first axum
-  [`Router`](axum::Router) with unauthenticated liveness (`/healthz`) and
-  readiness (`/readyz`) probes plus `501` placeholders for every `/api/v1/*`
-  task / OpenAPI route (real handlers land in later G4 sub-tasks).
+- G4: HTTP API layer — the `api` module with the axum [`Router`](axum::Router):
+  unauthenticated liveness (`/healthz`) and readiness (`/readyz`) probes, and
+  the `/api/v1/*` task / OpenAPI routes sitting behind Bearer authentication
+  (constant-time key lookup, `401` with a JSON:API error envelope) and
+  per-key token-bucket rate limiting (`429` + `Retry-After`). The typed
+  `ApiError` maps every error kind to a JSON:API + RFC 9457 error object.
+  Real task CRUD handlers and OpenAPI document generation land in later G4
+  sub-tasks (routes return `501` until then).
 
 - License: AGPL-3.0-or-later — the canonical text in `LICENSE` (ADR-0008,
   closing AGENTS.md §16#1) and a `CONTRIBUTING.md` guide (setup, TDD
