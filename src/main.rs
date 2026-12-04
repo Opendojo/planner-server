@@ -28,6 +28,8 @@ enum Cli {
     Serve,
     /// Manage the API-key store.
     Keys(KeysCmd),
+    /// Regenerate the OpenAPI 3.1 contract file.
+    OpenApi,
 }
 
 /// The `keys` subcommand and its options.
@@ -56,6 +58,9 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Cli, UsageError>
         return Ok(Cli::Serve);
     };
     if first != "keys" {
+        if first == "openapi" {
+            return Ok(Cli::OpenApi);
+        }
         return Err(UsageError(format!(
             "unknown subcommand {first:?} (expected `keys`; no subcommand runs the server)"
         )));
@@ -235,6 +240,28 @@ fn run_keys(cmd: &KeysCmd, path: &Path) -> Result<(), ConfigError> {
     }
 }
 
+/// Regenerate the OpenAPI 3.1 contract from the utoipa document into
+/// `openapi/planner.openapi.yaml`.
+fn run_openapi() -> Result<(), String> {
+    let doc = planner_server::api::openapi::openapi();
+    let yaml = doc
+        .to_yaml()
+        .map_err(|err| format!("OpenAPI generation failed: {err}"))?;
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("openapi")
+        .join("planner.openapi.yaml");
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
+    }
+    std::fs::write(&path, &yaml)
+        .map_err(|err| format!("cannot write {}: {err}", path.display()))?;
+    println!("wrote {}", path.display());
+    Ok(())
+}
+
 fn main() {
     let cli = match parse_args(std::env::args().skip(1)) {
         Ok(cli) => cli,
@@ -268,6 +295,12 @@ fn main() {
                 cfg.addr,
                 cfg.dsn
             );
+        }
+        Cli::OpenApi => {
+            if let Err(err) = run_openapi() {
+                eprintln!("error: {err}");
+                std::process::exit(1);
+            }
         }
         Cli::Keys(cmd) => {
             let path = keys_file_path(&|key: &str| std::env::var(key).ok());

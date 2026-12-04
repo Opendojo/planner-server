@@ -21,6 +21,13 @@ No dated sections yet — the first release creates the first dated entry.
   Real task CRUD handlers and OpenAPI document generation land in later G4
   sub-tasks (routes return `501` until then).
 
+- G4: `planner-server openapi` — the OpenAPI 3.1 contract regeneration
+  subcommand (utoipa 5 with the `yaml` feature) writes the generated document
+  to `openapi/planner.openapi.yaml`; `GET /api/v1/openapi.json` serves the
+  same compiled document. Task CRUD handlers
+  (`POST /tasks`, `GET /tasks/{id}`, `PATCH /tasks/{id}`, `DELETE /tasks/{id}`)
+  remain scaffolded until the store wiring lands.
+
 - License: AGPL-3.0-or-later — the canonical text in `LICENSE` (ADR-0008,
   closing AGENTS.md §16#1) and a `CONTRIBUTING.md` guide (setup, TDD
   process, PR checklist, review process, license terms).

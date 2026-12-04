@@ -307,6 +307,9 @@ revoked keys → `401`.
   submodules — **never `foo/mod.rs`** (legacy style); one primary type per
   file.
 - Async: `async fn` in traits (edition 2024); runtime = tokio.
+- Edits: apply all file changes through the editor tool (`edit` /
+  `insert_line` / create); never write file contents via shell heredocs or
+  `echo` / `printf` command strings — that is the fragile path to avoid.
 - **Dependencies:** every addition needs a one-paragraph PR justification
   (what it replaces, maintenance status, size). Baseline set (confirmed,
   pinned in `Cargo.lock`): `tokio`, `axum` (TODO: confirm framework),

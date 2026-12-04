@@ -1,0 +1,15 @@
+openapi: 3.1.0
+info:
+  title: Planner API
+  description: Planned-task HTTP API (JSON:API 1.1 + OpenAPI 3.1).
+  license:
+    name: AGPL-3.0-or-later
+    identifier: AGPL-3.0-or-later
+  version: 0.1.0
+paths: {}
+components: {}
+tags:
+- name: tasks
+  description: Task CRUD + optimistic concurrency
+- name: health
+  description: Health probes

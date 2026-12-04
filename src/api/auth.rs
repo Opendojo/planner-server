@@ -6,12 +6,13 @@ use axum::extract::State;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
-use crate::config::keys::{KeysFile, Scope};
+use crate::api::state::TaskApiState;
+use crate::config::keys::Scope;
 
 use super::error::ApiError;
 
 /// Authenticate the request against the key store; on success continue.
-pub async fn bearer_auth(State(keys): State<KeysFile>, req: Request, next: Next) -> Response {
+pub async fn bearer_auth(State(state): State<TaskApiState>, req: Request, next: Next) -> Response {
     let path = req.uri().path().to_string();
     if !path.starts_with("/tasks") {
         return next.run(req).await;
@@ -28,10 +29,8 @@ pub async fn bearer_auth(State(keys): State<KeysFile>, req: Request, next: Next)
         });
 
     let valid = token
-        .and_then(|token| {
-            keys.find_active(token)
-                .map(|record| record.has_scope(Scope::Write))
-        })
+        .and_then(|token| state.keys.find_active(token))
+        .map(|record| record.has_scope(Scope::Write))
         .unwrap_or(false);
 
     if valid {

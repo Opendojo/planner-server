@@ -1,5 +1,6 @@
 //! Per-key token-bucket rate limiting for the task API (G4).
 
+use crate::api::state::TaskApiState;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -60,12 +61,12 @@ impl RateLimiter {
 
 /// Per-key token-bucket rate-limit middleware for task routes.
 pub async fn rate_limit(
-    State(limiter): State<RateLimiter>,
+    State(state): State<TaskApiState>,
     req: axum::extract::Request,
     next: Next,
 ) -> Response {
     let key = bearer_key(&req);
-    if let Some(wait) = limiter.check(&key) {
+    if let Some(wait) = state.limiter.check(&key) {
         let retry_after = (wait.as_secs_f64() + 1.0).ceil() as u64;
         let retry_after = if retry_after == 0 { 1 } else { retry_after };
         let mut headers = HeaderMap::new();

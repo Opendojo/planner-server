@@ -109,9 +109,18 @@ defaults. Closed: #5 scopes (locked in G2) and #6 OpenAPI (utoipa 5 / 3.1 —
 - [x] `api/rate_limit.rs` — per-key token bucket → `429` + `Retry-After`
 - [x] `api/jsonapi.rs` — resource envelope, `page[]`, error objects
 - [x] `api/error.rs` — `ApiError` → JSON:API + RFC 9457 mapping
-- [ ] `api/handlers/{tasks,health}.rs` — CRUD + ETag/`If-Match`
-- [ ] `api/openapi.rs` + `openapi/planner.openapi.yaml` (drift check)
-- [ ] gates green; CHANGELOG
+- [x] `api/handlers/{tasks,health}.rs` — CRUD + ETag/`If-Match`
+- [x] `api/openapi.rs` + `openapi/planner.openapi.yaml` (drift check)
+- [x] gates green; CHANGELOG
+- [ ] store wiring: task CRUD handlers dispatch through
+      `TaskApiState.store` (list / create / get / patch / delete); the
+      `list_task` scaffold returning an empty page is the first RED step
+- [ ] ETag / `If-Match` end-to-end: single-task `GET` carries `ETag`; `PATCH` /
+      `DELETE` require `If-Match` (absent → `400`, mismatch → `412`) and map
+      `StoreError::VersionConflict` → `412`
+- [ ] `409` on an illegal status transition (domain `DomainError` → API `409`)
+- [ ] OpenAPI document: populate `paths` / `schemas` beyond the scaffold so
+      the drift check compares a real contract
 - ⏸ checkpoint (asks: #8 / #12 defaults? — gate G5)
 
 ## G5 — Server hardening

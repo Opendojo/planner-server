@@ -1,13 +1,16 @@
-//! The `api` module — the HTTP layer (AGENTS.md §3): JSON:API, Bearer auth,
-//! rate limiting, error mapping, OpenAPI and the router.
+//! The `api` module — the HTTP layer (AGENTS.md §3): JSON:API resource
+//! envelopes, Bearer auth, rate limiting, error mapping, OpenAPI and the
+//! [`router`](router::router).
 //!
-//! G4, first sub-task: this façade plus the axum [`Router`](axum::Router)
-//! assembled by [`router`](router::router) — the health probes and the
-//! `/api/v1/*` placeholder routes. The auth / rate-limit / JSON:API / error /
-//! handler submodules land in their own G4 sub-tasks.
+//! G4 state: the health probes and the task CRUD routes behind Bearer
+//! authentication and rate limiting, plus the utoipa-generated OpenAPI
+//! document served at `GET /api/v1/openapi.json`.
 
 pub mod auth;
 pub mod error;
+pub mod handlers;
 pub mod jsonapi;
+pub mod openapi;
 pub mod rate_limit;
 pub mod router;
+pub mod state;

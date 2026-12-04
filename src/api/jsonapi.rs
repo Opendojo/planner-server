@@ -2,6 +2,10 @@
 
 use serde_json::Value;
 
+use crate::domain::Task;
+use crate::domain::time::to_rfc3339_z;
+use crate::store::backend::TaskPage;
+
 /// Build a JSON:API error response body for a failed request.
 ///
 /// The body uses the JSON:API error object shape: a top-level `errors` array
@@ -15,6 +19,48 @@ pub fn error_body(status: u16, type_name: &str, title: &str, detail: &str) -> Va
             "detail": detail,
             "type": format!("https://planner.example/errors/{type_name}"),
         }],
+    })
+}
+
+/// The task resource object: the JSON:API envelope (`data` member) for a
+/// single task — `{ "data": { "type": …, "id": …, "attributes": … } }`.
+pub fn task_resource(task: &Task) -> Value {
+    serde_json::json!({
+        "data": {
+            "type": "tasks",
+            "id": task.id.as_uuid().to_string(),
+            "attributes": {
+                "title": task.title,
+                "description": task.description,
+                "assignee": task.assignee,
+                "status": task.status.as_token(),
+                "substate": task.substate.as_token(),
+                "reason": task.reason,
+                "priority": task.priority,
+                "due": task.due.map(|due| to_rfc3339_z(due.0)),
+                "estimated_duration": task.estimated_duration,
+                "created_at": to_rfc3339_z(task.created_at.0),
+                "updated_at": to_rfc3339_z(task.updated_at.0),
+                "completed_at": task.completed_at.map(|c| to_rfc3339_z(c.0)),
+            },
+        },
+    })
+}
+
+/// The task collection envelope: `{ "data": [ … ], "meta": { … } }` with the
+/// JSON:API `page[number]` / `page[size]` pagination metadata.
+pub fn task_collection(task_page: &TaskPage, page: u32, page_size: u32) -> Value {
+    serde_json::json!({
+        "data": task_page
+            .items
+            .iter()
+            .map(task_resource)
+            .collect::<Vec<Value>>(),
+        "meta": {
+            "total": task_page.total,
+            "page": page,
+            "page_size": page_size,
+        },
     })
 }
 

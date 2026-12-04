@@ -204,7 +204,7 @@ impl Task {
 /// Input for updating a task (`PATCH /api/v1/tasks/{id}`, JSON:API
 /// `attributes`). Only the fields present are changed.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, default)]
 pub struct TaskPatch {
     pub title: Option<String>,
     pub description: Option<String>,

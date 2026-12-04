@@ -62,33 +62,47 @@ async fn readyz_returns_ready_json_body() {
 }
 
 #[tokio::test]
-async fn task_and_openapi_routes_answer_501_while_scaffolded() {
-    for uri in [
-        "/api/v1/tasks",
-        "/api/v1/tasks/0198f3c2-7a1b-7def-8e5a-2b6f3c9d1e2f",
-        "/api/v1/openapi.json",
-    ] {
-        let response = router()
-            .oneshot(
-                Request::builder()
-                    .uri(uri)
-                    .method("GET")
-                    .header(axum::http::header::AUTHORIZATION, "Bearer planner_test")
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
-            .unwrap();
-        // Task CRUD routes sit behind Bearer auth → unauthenticated → 401.
-        // The OpenAPI doc route is not task-scoped → falls through to the
-        // placeholder → 501.
-        let expected = if uri.starts_with("/api/v1/tasks") {
-            StatusCode::UNAUTHORIZED
-        } else {
-            StatusCode::NOT_IMPLEMENTED
-        };
-        assert_eq!(response.status(), expected);
-    }
+async fn task_and_openapi_routes_answer_auth_and_doc() {
+    let response = router()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/tasks")
+                .method("GET")
+                .header(axum::http::header::AUTHORIZATION, "Bearer planner_test")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    // Task CRUD routes sit behind Bearer auth → unauthenticated → 401.
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+    let response = router()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/tasks/0198f3c2-7a1b-7def-8e5a-2b6f3c9d1e2f")
+                .method("GET")
+                .header(axum::http::header::AUTHORIZATION, "Bearer planner_test")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+    // The OpenAPI document route serves the generated doc → 200.
+    let response = router()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/openapi.json")
+                .method("GET")
+                .header(axum::http::header::AUTHORIZATION, "Bearer planner_test")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
 }
 
 #[tokio::test]
