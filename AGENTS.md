@@ -14,11 +14,16 @@ OpenAPI 3.1). Default storage: one Apache Parquet file through DuckDB,
 swappable to PostgreSQL via configuration. There is **no front-end in this
 repository**.
 
-**Current state: G3 complete.** The pure domain core (G1), the
-configuration / API-key layer (G2), and the storage layer (G3 — DuckDB
-default backend, PostgreSQL stub) are implemented and tested (110 tests,
-all CI gates green); `main.rs` manages keys and prints a banner until G5.
-Next: **G4** — the API layer (see [TASKS.md](TASKS.md)).
+**Current state: G4 complete** (G1–G4 done; G5 hardening pending). The pure
+domain core (G1), the configuration / API-key layer (G2), the storage layer
+(G3 — DuckDB default backend, PostgreSQL stub), and the API layer (G4 — axum
+router, Bearer auth, rate limiting, JSON:API envelope, OpenAPI 3.1 via utoipa
+5, task handlers) are implemented and tested (110 tests at G3, plus the G4 API
+layer suite; all CI gates green). Next: **G5** — server hardening (TLS
+termination, audit log, graceful shutdown, e2e; see [TASKS.md](TASKS.md)).
+The G4 follow-up items tracked in [TASKS.md](TASKS.md) — store wiring,
+ETag / `If-Match` end-to-end, `409` on illegal transitions, real OpenAPI
+paths — are being closed out on top of the green scaffold.
 
 ## 2. Non-negotiables
 
@@ -259,9 +264,9 @@ Routes (full table: [README §API overview](README.md#api-overview)):
 
 Checklist for every new / changed endpoint:
 
-- [ ] Authenticated (Bearer key; scopes `read` / `write` — TODO confirm)
+- [ ] Authenticated (Bearer key; scopes `read` / `write` — locked via [ADR-0005](docs/adr/0005-api-key-storage.md))
 - [ ] Input deserialized with `deny_unknown_fields` + domain validation
-- [ ] Rate-limited (per-key token bucket; 50 rps / burst 100 — TODO)
+- [ ] Rate-limited (per-key token bucket; 50 rps / burst 100 — defaults open, §16#8)
 - [ ] Audited (`audit.jsonl`: ts, key name, method, path, task id,
       old → new status, outcome; **no** key values, **no** description text)
 - [ ] Error mapping picks a safe `detail` per error kind (no paths/SQL/stacks)
@@ -312,7 +317,7 @@ revoked keys → `401`.
   `echo` / `printf` command strings — that is the fragile path to avoid.
 - **Dependencies:** every addition needs a one-paragraph PR justification
   (what it replaces, maintenance status, size). Baseline set (confirmed,
-  pinned in `Cargo.lock`): `tokio`, `axum` (TODO: confirm framework),
+  pinned in `Cargo.lock`): `tokio`, `axum` (confirmed in G4),
   `hyper`, `tower`, `serde` + `serde_json`, `thiserror`, `uuid` (v7),
   `chrono`, `duckdb`, `rustls` + `tokio-rustls`, `tower-http`, `utoipa`
   (ADR-0009), `tracing` + `tracing-subscriber`, `sha2`, `constant_time_eq`.
@@ -364,7 +369,7 @@ file + README → implement test-first.
 | # | Decision | Proposed default | Status |
 |---|---|---|---|
 | 1 | License | AGPL-3.0-or-later | done (G3) — `LICENSE` + ADR-0008 | locked |
-| 2 | HTTP framework | axum (tokio / hyper / tower) | confirm |
+| 2 | HTTP framework | axum (tokio / hyper / tower) | done (G4) — axum 0.8 in use | locked |
 | 3 | Final status set + transition graph | §7 table | **open** — vocabulary + graph adopted as proposed ([ADR-0003](docs/adr/0003-icalendar-status-vocabulary.md)); final confirmation pending |
 | 4 | Assignee model | free-form string; user/ID references later | **open** |
 | 5 | API-key scopes | `read` / `write` | done (G2) — [ADR-0005](docs/adr/0005-api-key-storage.md) | locked |

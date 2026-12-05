@@ -3,15 +3,18 @@
 **planner-server** is a secure, standards-first HTTP API server that stores
 **planned tasks** and exposes them to a separate front-end application.
 
-> **Status: G3 complete.** The project documentation, the package scaffold,
-> the pure domain core (task model, status vocabulary, transitions,
-> validation, UUIDv7 IDs, RFC 3339 times), the configuration / API-key
-> layer, and the storage layer (DuckDB + Parquet default backend,
-> PostgreSQL stub) are implemented and tested (110 tests); the API layer
-> follows. Everything is built **test-first**, following the structure
-> and binding rules in [AGENTS.md](AGENTS.md); the build plan lives in
-> [TASKS.md](TASKS.md). Sections marked `TODO` are the remaining decisions
-> for the maintainer to fill in.
+> **Status: G4 complete** (G1–G4 done; G5 hardening pending). The project
+> documentation, the package scaffold, the pure domain core (task model,
+> status vocabulary, transitions, validation, UUIDv7 IDs, RFC 3339 times),
+> the configuration / API-key layer, the storage layer (DuckDB + Parquet
+> default backend, PostgreSQL stub), and the API layer (axum router, Bearer
+> auth, rate limiting, JSON:API envelope, OpenAPI 3.1) are implemented and
+> tested (110 tests at G3, plus the G4 API-layer suite; see
+> [TASKS.md](TASKS.md) for the remaining G4 follow-ups). Everything is built
+> **test-first**, following the structure and binding rules in
+> [AGENTS.md](AGENTS.md); the build plan lives in [TASKS.md](TASKS.md).
+> Sections marked `TODO` are the remaining decisions for the maintainer to
+> fill in.
 
 - **No front-end** — a separate project consumes this API.
 - **Storage** — a single Apache Parquet file queried through DuckDB
