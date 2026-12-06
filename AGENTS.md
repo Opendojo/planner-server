@@ -16,9 +16,9 @@ repository**.
 
 This file states the **direction and the rules** only: module layout (§3),
 one-way dependencies (§6), binding standards (§8), and decisions (§16).
-Implementation status, the roadmap, and per-step checkboxes live in
-[TASKS.md](TASKS.md); the README describes how to install, configure and
-operate the server. Do not duplicate progress notes here — update TASKS.md.
+Release history and the current version live in `CHANGELOG.md` and git tags;
+planned work is tracked in GitHub issues. `README.md` is the operator guide.
+Do not duplicate status notes here.
 
 ## 2. Non-negotiables
 
@@ -373,7 +373,7 @@ Rules:
 Process: discuss → **ADR** in `docs/adr/` (numbered, short) → update this
 file (and the README where the decision is user-visible) → implement
 test-first. Status values: locked, open, deferred, or out of scope. Delivery
-order is tracked in [TASKS.md](TASKS.md), not here.
+order is tracked in GitHub issues, not here.
 
 | # | Decision | Default / outcome | Status |
 |---|---|---|---|

@@ -5,8 +5,8 @@
 //! (`CHECKED`, `ACTED`). Tokens are **case-insensitive** on the wire; JSON
 //! serializes the canonical uppercase form.
 //!
-//! The graph below is the §7 *proposed* default — final once decision
-//! §16#3 is locked (TASKS.md).
+//! The graph below is the confirmed §7 default (decision §16#3,
+//! ADR-0003).
 
 use std::fmt;
 

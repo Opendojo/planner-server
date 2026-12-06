@@ -44,8 +44,8 @@ SemVer in the standards table), so §2.2 requires an ADR.
   `Cargo.toml`; releasing renames `## Pre-release` to
   `## [X.Y.Z] - YYYY-MM-DD`, adds a fresh empty `## Pre-release` above it,
   bumps `Cargo.toml`, and tags `vX.Y.Z` (pre-1.0 rules unchanged).
-- AGENTS.md §14/§15, TASKS.md, and the CHANGELOG preamble are updated in the
-  same PR.
+- AGENTS.md §14/§15 and the CHANGELOG preamble are updated in the same PR.
+  The build plan that tracked the rollout is archived in `docs/history/`.
 
 ## Consequences
 

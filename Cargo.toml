@@ -1,6 +1,6 @@
 [package]
 name = "planner-server"
-version = "0.1.1-prerelease.1"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.99"
 description = "Standards-first HTTP API server for planned tasks (JSON:API 1.1, DuckDB + Parquet default storage)"
@@ -35,7 +35,7 @@ axum = { version = "0.8", features = ["json"] }
 utoipa = { version = "5", features = ["axum_extras", "yaml"] }
 
 # G5b transport / observability (justifications in CHANGELOG.md [0.0.13],
-# [0.1.1-prerelease.1]): rustls is the maintained TLS 1.3 implementation;
+# [0.1.1]): rustls is the maintained TLS 1.3 implementation;
 # tokio-rustls adapts it to the tokio listener already in use; PEM is decoded
 # via rustls-pki-types' `PemObject` (no unmaintained rustls-pemfile);
 # tower-http supplies the standard HSTS layer; tracing + tracing-subscriber

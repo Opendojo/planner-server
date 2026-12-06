@@ -15,7 +15,9 @@ lives under `## Pre-release`; releasing renames the top section to
 
 ## Pre-release
 
-### [0.1.1-prerelease.1] 2026-12-06 - Resolve dependency policy advisories
+## [0.1.1] - 2026-12-06
+
+### [0.1.1] 2026-12-06 - Harden dependency policy and CI, clean up docs
 
 - Removed `rustls-pemfile` (RUSTSEC-2025-0134, unmaintained). PEM material is
   now decoded with `rustls-pki-types::pem::PemObject`, already a transitive
@@ -40,6 +42,11 @@ lives under `## Pre-release`; releasing renames the top section to
   now point at `Opendojo/planner-server`.
 - Codecov upload now passes an explicit `slug` and verbose diagnostics; the
   repository must be activated in Codecov for the badge to populate.
+- Documentation cleaned up: README is now an operator guide (goal, server
+  installation, configuration, API, backup, releases); build-process status
+  was removed from AGENTS.md/CONTRIBUTING.md and the finished build plan was
+  archived under `docs/history/`. Repository URLs use `Opendojo/planner-server`.
+- Released as `v0.1.1`: version bumped in `Cargo.toml` and OpenAPI regenerated.
 
 ## [0.1.0] - 2026-12-06
 
@@ -147,7 +154,7 @@ lives under `## Pre-release`; releasing renames the top section to
 
 - Locked the v1 finish decisions and documented the remaining plan in
   [AGENTS.md §16](AGENTS.md#16-decision-register) and
-  [TASKS.md §Finish plan](TASKS.md#finish-plan-v1): AGPL-3.0-or-later,
+  [historical build plan](docs/history/TASKS.md): AGPL-3.0-or-later,
   no PostgreSQL backend in v1, 50 rps / burst 100, tracing → stdout, e2e
   included, GitHub Actions CI, coverage 90/80/70/80, and the §14 release
   ceremony. The status set + graph (ADR-0003) is confirmed.
@@ -189,7 +196,7 @@ lives under `## Pre-release`; releasing renames the top section to
   to `openapi/planner.openapi.yaml`; `GET /api/v1/openapi.json` serves the
   same compiled document. The document's `paths` / `schemas` are still the
   scaffold — the OpenAPI follow-up (a real task CRUD contract) is tracked in
-  [TASKS.md](TASKS.md).
+  [historical build plan](docs/history/TASKS.md).
 
 ### [0.0.7] 2026-12-02 09:39 - Adopt OpenAPI 3.1 generated with utoipa 5
 

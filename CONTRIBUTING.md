@@ -26,8 +26,7 @@ code, tests, and reviews all move the project forward.
    happened, and the smallest reproduction you have.
 2. **Improve documentation** — the README, `AGENTS.md`, the ADRs, and
    rustdoc are all fair game; doc fixes need no feature branch ceremony.
-3. **Write code** — pick up a task from [TASKS.md](TASKS.md) (the build
-   plan) or propose your own in an issue first. Code changes follow the
+3. **Write code** — pick up an open GitHub issue or propose your own in an issue first. Code changes follow the
    [TDD process](#how-we-work-test-driven-development) below.
 4. **Review** — reading a PR and asking questions is a real contribution.
 
@@ -37,7 +36,6 @@ code, tests, and reviews all move the project forward.
 |---|---|
 | [README.md](README.md) | what the project is, how to run it, standards, security |
 | [AGENTS.md](AGENTS.md) | **the binding rules**: architecture, standards, gates, process — read this before coding |
-| [TASKS.md](TASKS.md) | the build plan (G1–G5) with status; unclaimed work lives here |
 | [docs/adr/](docs/adr/) | architecture decision records — decisions are written down *before* code |
 | [docs/audit.md](docs/audit.md) | the audit-log line format |
 | [tests/backend_contract.rs](tests/backend_contract.rs) | the backend contract suite — the safety net for the storage layer |
