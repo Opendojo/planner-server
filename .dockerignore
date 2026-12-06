@@ -1,0 +1,11 @@
+.git
+.github
+target
+data
+config
+docs
+openapi
+script
+tests
+*.md
+deny.toml

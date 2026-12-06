@@ -11,6 +11,33 @@ the `vX.Y.Z` git tag always match.
 Binding rules: [AGENTS.md §14](AGENTS.md#14-changelog) and
 [ADR-0012](docs/adr/0012-changelog-dated-sections.md).
 
+## Release [0.2.0] - 2026-12-06
+
+### [0.2.0] 2026-12-06 - Publish a container image for easy hosting
+
+- Added a multi-stage `Dockerfile`: pinned Rust 1.99 builder, slim runtime with
+  the DuckDB shared library and CA certificates, non-root user, env-driven
+  configuration, `/var/lib/planner` volume and a `HEALTHCHECK` on `/readyz`.
+- A dedicated `.github/workflows/docker.yml` builds the image, runs
+  `script/docker-smoke.sh` against it, and publishes
+  `ghcr.io/opendojo/planner-server` on `main` pushes and `v*` tags;
+  `.dockerignore` keeps build contexts small.
+- README documents pulling, key generation inside the image, proxy/direct
+  runs, healthchecks and local builds, including Podman rootless volume flags
+  and `--format docker` to retain the healthcheck.
+- Image defaults to `PLANNER_ENV=dev` with a publishable plaintext port;
+  production is opted into via a loopback proxy hop or direct TLS.
+- The image is built with Docker media types (`provenance: false`) so the
+  healthcheck survives in images pulled by Podman; the smoke script also runs
+  locally with `podman`.
+- Added `deploy/compose.yaml` and `deploy/Caddyfile`: one-command HTTPS demo
+  with Caddy terminating TLS, a shared network namespace for the loopback-only
+  planner listener, env-file configuration and healthchecks. A one-shot `keys`
+  service issues the first API key before the server starts; README documents
+  the compose workflow, key retrieval and Podman Compose usage.
+- Added a verified five-minute quickstart: binary and Docker paths, key
+  creation, create/list/patch/delete with `If-Match`, and a backup reminder.
+
 ## Release [0.1.2] - 2026-12-06
 
 ### [0.1.2] 2026-12-06 - Document API key issuance and rotation

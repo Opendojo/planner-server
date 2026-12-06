@@ -1,0 +1,85 @@
+# One-command local demo:
+#   cd deploy && docker compose up -d
+#   curl -k https://localhost:8443/readyz
+#
+# Caddy terminates TLS; planner-server runs in production mode with a
+# plaintext listener on 127.0.0.1:8080. Both containers share a network
+# namespace via `network_mode: service:proxy`, so that loopback port is
+# reachable only by Caddy — no second certificate pair is needed.
+#
+# The `keys` service issues the first API key on the shared volume before the
+# server starts; the plaintext is written once to local.key (mode 0600).
+x-planner: &planner
+  image: planner-server:local
+  build:
+    context: ..
+    dockerfile: Dockerfile
+  env_file:
+    - ./planner.env
+  volumes:
+    - planner-data:/var/lib/planner
+
+services:
+  keys:
+    <<: *planner
+    restart: "no"
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        if [ ! -f /var/lib/planner/keys.json ]; then
+          planner-server keys generate --name=local > /var/lib/planner/local.key
+          chmod 600 /var/lib/planner/local.key
+        fi
+
+  proxy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${PLANNER_HTTPS_PORT:-8443}:443"
+    environment:
+      PLANNER_DOMAIN: ${PLANNER_DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    healthcheck:
+      test:
+        - CMD
+        - wget
+        - --no-check-certificate
+        - --quiet
+        - -O
+        - /dev/null
+        - https://localhost/readyz
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  planner:
+    <<: *planner
+    restart: unless-stopped
+    network_mode: service:proxy
+    depends_on:
+      proxy:
+        condition: service_started
+      keys:
+        condition: service_completed_successfully
+    # To use a pre-issued key file instead of the generated one:
+    # - ./keys.json:/var/lib/planner/keys.json:ro
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -fsS
+        - http://127.0.0.1:8080/readyz
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  planner-data:
+  caddy-data:
+  caddy-config:
