@@ -29,6 +29,8 @@ lives under `## Pre-release`; releasing renames the top section to
   `0.1.1-prerelease.1` rather than a lower `0.1.0-*` version.
 - Allowed `CDLA-Permissive-2.0` in `deny.toml` — the permissive license of
   `webpki-roots` 1.0.12, pulled in transitively by rustls.
+- Fixed the coverage gate: export via `cargo llvm-cov report --lcov` after the
+  `--no-report` run; the previously used `export` subcommand does not exist.
 
 ## [0.1.0] - 2026-12-06
 

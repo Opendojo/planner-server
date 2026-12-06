@@ -3,7 +3,10 @@
 # (ADR-0015). Run after `cargo llvm-cov --no-report --all-features`.
 set -euo pipefail
 
-cargo llvm-cov export --format=lcov --all-features > target/coverage.lcov
+# `report` exports coverage collected by the earlier
+# `cargo llvm-cov --no-report --all-features` step. There is no `export`
+# subcommand in cargo-llvm-cov.
+cargo llvm-cov report --lcov --output-path target/coverage.lcov
 
 awk -F: '
   /^SF:/ {
