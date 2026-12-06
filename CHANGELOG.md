@@ -14,6 +14,20 @@ lives under `## Pre-release`; releasing renames the top section to
 
 ## Pre-release
 
+### [0.0.15] 2026-12-06 - Exercise the built binary end-to-end over HTTP and HTTPS
+
+- Added `tests/e2e.rs`: it spawns the compiled binary on real loopback ports
+  (plaintext and TLS), generates keys through the CLI, and drives the API
+  with raw HTTP/1.1 sockets and a rustls client.
+- Covered create → GET → PATCH → DELETE with `ETag` / `If-Match`, `401` with
+  the Bearer challenge, `403` for a read-only key, `429` with `Retry-After`,
+  HSTS on the TLS/direct listener, and audit-line presence with no key or
+  description leakage.
+- Dev-dependency justification (AGENTS.md §13): `tokio` gains `io-util` and
+  `net` features so the test can own raw TCP sockets and the async rustls
+  stream; no new HTTP client crate was introduced.
+- Package version: `0.0.15`; OpenAPI `info.version` follows automatically.
+
 ### [0.0.14] 2026-12-06 - Append an audit trail and redact log secrets
 
 - `api::audit` appends one `docs/audit.md` JSON line per task request —

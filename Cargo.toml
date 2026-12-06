@@ -1,6 +1,6 @@
 [package]
 name = "planner-server"
-version = "0.0.14"
+version = "0.0.15"
 edition = "2024"
 rust-version = "1.99"
 description = "Standards-first HTTP API server for planned tasks (JSON:API 1.1, DuckDB + Parquet default storage)"
@@ -60,5 +60,5 @@ async_fn_in_trait = "allow"
 # Test utility only: isolated temp dirs (justification: the canonical way to
 # avoid `tempfile`-less hand-rolled path juggling in I/O tests, AGENTS §12).
 tempfile = "3"
-tokio = { version = "^1.53", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "^1.53", features = ["rt-multi-thread", "macros", "io-util", "net"] }
 tower = { version = "0.5", features = ["util"] }

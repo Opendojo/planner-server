@@ -102,9 +102,11 @@ checked field rather than `_id`.
 
 ### Step 5 — G5d: e2e
 
-- [ ] `tests/e2e.rs` spawns the built binary on a real port (dev plaintext +
-      TLS variant), exercises create → GET → PATCH → DELETE with ETag,
-      401 / 403 / 429 and audit-line presence.
+- [x] `tests/e2e.rs` spawns the built binary on real loopback ports (plaintext
+      + TLS with HSTS), exercises create → GET → PATCH → DELETE with ETag,
+      401 / 403 / 429 (`Retry-After`), and audit-line presence/no leaks.
+- [x] Dev-only tokio features `io-util` / `net` justified in CHANGELOG
+      `[0.0.15]` for the raw-socket HTTPS e2e client.
 - ⏸ final scope check before G6.
 
 ### Step 6 — G6: release readiness
