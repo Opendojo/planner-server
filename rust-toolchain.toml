@@ -1,4 +1,4 @@
-# AGENTS.md §4 — Rust 1.99, edition 2024.
+# AGENTS.md §4 — Rust 1.100.1, edition 2024.
 [toolchain]
-channel = "1.99"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
