@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use crate::api::audit::AuditLog;
 use crate::api::rate_limit::RateLimiter;
 use crate::config::keys::KeysFile;
 use crate::store::dyn_store::DynTaskStore;
@@ -23,6 +24,8 @@ pub struct TaskApiState {
     /// `main` — `async fn` in a trait is not `dyn`-compatible, hence the
     /// adapter.
     pub store: Arc<dyn DynTaskStore>,
+    /// Append-only audit trail; a failed append fails the request.
+    pub audit: Arc<AuditLog>,
 }
 
 impl std::fmt::Debug for TaskApiState {
@@ -31,6 +34,7 @@ impl std::fmt::Debug for TaskApiState {
             .field("keys", &self.keys.keys.len())
             .field("limiter", &self.limiter)
             .field("store", &"<TaskStore>")
+            .field("audit", &"<AuditLog>")
             .finish()
     }
 }
@@ -45,11 +49,13 @@ impl TaskApiState {
         keys: KeysFile,
         limiter: RateLimiter,
         store: Arc<dyn DynTaskStore>,
+        audit: Arc<AuditLog>,
     ) -> Self {
         Self {
             keys,
             limiter,
             store,
+            audit,
         }
     }
 }

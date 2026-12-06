@@ -14,6 +14,22 @@ lives under `## Pre-release`; releasing renames the top section to
 
 ## Pre-release
 
+### [0.0.14] 2026-12-06 - Append an audit trail and redact log secrets
+
+- `api::audit` appends one `docs/audit.md` JSON line per task request —
+  timestamp, key **name**, method, path, task id, status transition and
+  outcome — including authentication and rate-limit failures. Key values,
+  pepper, digests and task free text never enter the file. A failed append
+  fails the request with `500` instead of dropping the record.
+- Auth publishes the authenticated key name in response extensions; task
+  handlers publish status `from`/`to`, and the middleware chain was reordered
+  (`error_instance → audit → auth → rate_limit`) so identity and failures are
+  visible to the audit layer and anonymous calls no longer consume tokens.
+- `api::redaction` provides a `tracing` writer that strips `planner_…` tokens,
+  `pepper=` / `sha256=` values and Postgres credentials from every log line.
+- `docs/audit.md` is now the format reference rather than a design note.
+- Package version: `0.0.14`; OpenAPI `info.version` follows automatically.
+
 ### [0.0.13] 2026-12-06 - Terminate TLS 1.3, add HSTS and shut down gracefully
 
 - `main` now terminates TLS from `PLANNER_TLS_CERT` / `PLANNER_TLS_KEY` via a

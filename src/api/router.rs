@@ -3,6 +3,7 @@
 
 use axum::Router;
 
+use super::audit::audit;
 use super::auth::bearer_auth;
 use super::handlers::health::{liveness, readiness};
 use super::handlers::tasks::{create_task, delete_task, get_task, list_task, update_task};
@@ -42,17 +43,20 @@ fn task_routes(state: TaskApiState) -> Router<TaskApiState> {
                 .delete(delete_task),
         )
         .route("/openapi.json", axum::routing::get(openapi_json))
-        // Outermost: stamp `instance` on every error response, including
-        // those produced by auth / rate limiting.
-        .layer(axum::middleware::from_fn(error_instance))
-        .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
-            bearer_auth,
-        ))
+        // axum applies the LAST added layer outermost. Execution order:
+        // error_instance → audit → auth → rate_limit → handler. That lets
+        // audit see identity/staging set by auth and stamp failures, and
+        // keeps anonymous requests from consuming rate-limit tokens.
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             rate_limit,
         ))
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            bearer_auth,
+        ))
+        .layer(axum::middleware::from_fn_with_state(state.clone(), audit))
+        .layer(axum::middleware::from_fn(error_instance))
 }
 
 #[cfg(test)]
@@ -64,6 +68,7 @@ mod tests {
     use axum::http::{Request, StatusCode};
     use tower::ServiceExt;
 
+    use crate::api::audit::AuditLog;
     use crate::api::rate_limit::RateLimiter;
     use crate::config::keys::KeysFile;
     use crate::store::duckdb::DuckDbStore;
@@ -75,6 +80,7 @@ mod tests {
             KeysFile::new_empty(),
             RateLimiter::new(50.0, 100.0),
             Arc::new(DuckDbStore::new(&temp.join("tasks.parquet")).unwrap()),
+            Arc::new(AuditLog::new(temp)),
         )
     }
 

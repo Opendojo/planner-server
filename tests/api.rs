@@ -12,6 +12,7 @@ use axum::body::Body;
 use axum::body::to_bytes;
 use axum::http::Request;
 use axum::http::StatusCode;
+use planner_server::api::audit::AuditLog;
 use planner_server::api::rate_limit::RateLimiter;
 use planner_server::api::router::{HEALTHZ_PATH, READYZ_PATH, router_with_state};
 use planner_server::api::state::TaskApiState;
@@ -30,6 +31,7 @@ fn test_router() -> (Router, tempfile::TempDir) {
         KeysFile::new_empty(),
         RateLimiter::new(50.0, 100.0),
         Arc::new(DuckDbStore::new(&temp.path().join("tasks.parquet")).unwrap()),
+        Arc::new(AuditLog::new(temp.path())),
     );
     (router_with_state(state), temp)
 }
@@ -176,6 +178,7 @@ async fn task_list_returns_the_created_task() {
         keys,
         RateLimiter::new(50.0, 100.0),
         Arc::new(DuckDbStore::new(&temp.path().join("tasks.parquet")).unwrap()),
+        Arc::new(AuditLog::new(temp.path())),
     );
     let app = router_with_state(state);
 
@@ -258,6 +261,7 @@ async fn scope_is_enforced_per_method() {
         keys,
         RateLimiter::new(50.0, 100.0),
         Arc::new(DuckDbStore::new(&temp.path().join("tasks.parquet")).unwrap()),
+        Arc::new(AuditLog::new(temp.path())),
     );
     let app = router_with_state(state);
 
@@ -344,7 +348,7 @@ async fn scope_is_enforced_per_method() {
 struct TaskApi {
     app: Router<()>,
     key: String,
-    _temp: tempfile::TempDir,
+    temp: tempfile::TempDir,
 }
 
 impl TaskApi {
@@ -364,12 +368,26 @@ impl TaskApi {
             keys,
             RateLimiter::new(50.0, 100.0),
             Arc::new(DuckDbStore::new(&temp.path().join("tasks.parquet")).unwrap()),
+            Arc::new(AuditLog::new(temp.path())),
         );
         Self {
             app: router_with_state(state),
             key,
-            _temp: temp,
+            temp,
         }
+    }
+
+    /// Path of the audit trail for assertions.
+    fn audit_path(&self) -> std::path::PathBuf {
+        self.temp.path().join("audit.jsonl")
+    }
+
+    /// Parsed audit lines, in append order.
+    fn audit_lines(&self) -> Vec<Value> {
+        let text = std::fs::read_to_string(self.audit_path()).unwrap();
+        text.lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
     }
 
     /// The Bearer value for this API's key.
@@ -840,13 +858,97 @@ impl TaskStore for FailingStore {
 }
 planner_server::impl_dyn_task_store!(FailingStore);
 
+/// G5c: every mutating request appends one audit line with the key name and
+/// status transition, and never stores key material or task free text.
+#[tokio::test]
+async fn mutations_are_audited_without_secrets_or_task_text() {
+    let api = TaskApi::new();
+    let (id, etag) = api
+        .create(serde_json::json!({ "title": "Audited", "description": "secret task text" }))
+        .await;
+    let response = api
+        .patch(
+            &id,
+            Some(&etag),
+            serde_json::json!({ "status": "NEEDS-ACTION" }),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let _ = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+
+    let lines = api.audit_lines();
+    assert_eq!(lines.len(), 2, "create + patch = two audit lines");
+    assert_eq!(lines[0]["key"], "ci");
+    assert_eq!(lines[0]["outcome"], "success");
+    assert_eq!(lines[0]["status_from"], Value::Null);
+    assert_eq!(lines[0]["status_to"], "PENDING");
+    assert_eq!(lines[1]["status_from"], "PENDING");
+    assert_eq!(lines[1]["status_to"], "NEEDS-ACTION");
+    let raw = std::fs::read_to_string(api.audit_path()).unwrap();
+    assert!(!raw.contains("planner_"), "{raw}");
+    assert!(!raw.contains("secret task text"), "{raw}");
+    assert!(!raw.contains("sha256"), "{raw}");
+}
+
+/// G5c: failed authentication is audited too, with a null key name.
+#[tokio::test]
+async fn auth_failures_are_audited() {
+    let api = TaskApi::new();
+    let response = api
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/tasks")
+                .method("GET")
+                .header(axum::http::header::AUTHORIZATION, "Bearer planner_invalid")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let _ = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let lines = api.audit_lines();
+    assert_eq!(lines.len(), 1);
+    assert_eq!(lines[0]["outcome"], "auth-failed");
+    assert_eq!(lines[0]["key"], Value::Null);
+}
+
+/// G5c: a failed audit append fails the request — records are never dropped.
+#[tokio::test]
+async fn audit_append_failure_fails_the_request() {
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(temp.path().join("audit.jsonl")).unwrap();
+    let state = TaskApiState::with_backend(
+        KeysFile::new_empty(),
+        RateLimiter::new(50.0, 100.0),
+        Arc::new(DuckDbStore::new(&temp.path().join("tasks.parquet")).unwrap()),
+        Arc::new(AuditLog::new(temp.path())),
+    );
+    let response = router_with_state(state)
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/tasks")
+                .method("GET")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let _ = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+}
+
 /// G5a: readiness checks the storage backend, not just the process.
 #[tokio::test]
 async fn readiness_fails_when_the_store_is_unavailable() {
+    let temp = tempfile::tempdir().unwrap();
     let state = TaskApiState::with_backend(
         KeysFile::new_empty(),
         RateLimiter::new(50.0, 100.0),
         Arc::new(FailingStore),
+        Arc::new(AuditLog::new(temp.path())),
     );
     let response = router_with_state(state)
         .oneshot(

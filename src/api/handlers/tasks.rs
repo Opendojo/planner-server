@@ -16,6 +16,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
+use crate::api::audit::StatusChange;
 use crate::api::error::ApiError;
 use crate::api::jsonapi::{self, JsonApi};
 use crate::api::openapi::{ErrorDoc, TaskCollectionDoc, TaskDoc, TaskDraftDoc, TaskPatchDoc};
@@ -204,6 +205,10 @@ pub async fn create_task(
     let mut response = jsonapi::jsonapi_response(StatusCode::CREATED, body);
     response = with_headers(response, header::LOCATION, &task_self_link(&task))?;
     response = with_headers(response, header::ETAG, &task_etag(&task))?;
+    response.extensions_mut().insert(StatusChange {
+        from: None,
+        to: Some(task.status.as_token().to_string()),
+    });
     Ok(response)
 }
 
@@ -335,6 +340,7 @@ pub async fn update_task(
     if task.version != expected {
         return Err(ApiError::PreconditionFailed);
     }
+    let status_from = task.status.as_token().to_string();
     let attributes = req.data.attributes.unwrap_or_default();
     let patch = TaskPatch {
         title: attributes.title,
@@ -355,6 +361,10 @@ pub async fn update_task(
     let body = jsonapi::resource_envelope(&task);
     let mut response = jsonapi::jsonapi_response(StatusCode::OK, body);
     response = with_headers(response, header::ETAG, &task_etag(&task))?;
+    response.extensions_mut().insert(StatusChange {
+        from: Some(status_from),
+        to: Some(task.status.as_token().to_string()),
+    });
     Ok(response)
 }
 
@@ -396,12 +406,18 @@ pub async fn delete_task(
     if task.version != expected {
         return Err(ApiError::PreconditionFailed);
     }
+    let status_from = task.status.as_token().to_string();
     state
         .store
         .delete(&task_id, task.version)
         .await
         .map_err(api_error)?;
-    Ok(StatusCode::NO_CONTENT.into_response())
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    response.extensions_mut().insert(StatusChange {
+        from: Some(status_from),
+        to: None,
+    });
+    Ok(response)
 }
 
 /// Read the task id out of the path (`/api/v1/tasks/{id}`), validating it as a

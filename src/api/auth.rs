@@ -7,6 +7,7 @@ use axum::http::Method;
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
+use crate::api::audit::AuthenticatedKey;
 use crate::api::state::TaskApiState;
 use crate::config::keys::Scope;
 
@@ -52,7 +53,9 @@ pub async fn bearer_auth(State(state): State<TaskApiState>, req: Request, next: 
     // Unknown or revoked key — same answer, no oracle (G2); the 401 carries
     // the Bearer challenge (RFC 6750).
     let Some(record) = token.and_then(|token| state.keys.find_active(token)) else {
-        return with_bearer_challenge(ApiError::Unauthorized.into_response());
+        let mut response = with_bearer_challenge(ApiError::Unauthorized.into_response());
+        response.extensions_mut().insert(AuthenticatedKey(None));
+        return response;
     };
 
     let required = match req.method() {
@@ -64,8 +67,16 @@ pub async fn bearer_auth(State(state): State<TaskApiState>, req: Request, next: 
         record.has_scope(required) || (required == Scope::Read && record.has_scope(Scope::Write));
 
     if granted {
-        next.run(req).await
+        let mut response = next.run(req).await;
+        response
+            .extensions_mut()
+            .insert(AuthenticatedKey(Some(record.name.clone())));
+        response
     } else {
-        with_bearer_challenge(ApiError::Forbidden.into_response())
+        let mut response = with_bearer_challenge(ApiError::Forbidden.into_response());
+        response
+            .extensions_mut()
+            .insert(AuthenticatedKey(Some(record.name.clone())));
+        response
     }
 }

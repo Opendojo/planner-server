@@ -1,4 +1,4 @@
-# Audit log format (design — implementation tracked in TASKS.md G5)
+# Audit log format
 
 ## Why a separate audit trail (and not just the application log)
 

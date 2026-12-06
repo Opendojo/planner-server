@@ -91,10 +91,13 @@ checked field rather than `_id`.
 
 ### Step 4 — G5c: audit + secret redaction
 
-- [ ] Bearer middleware stores the key **name** in request extensions; the
-      audit middleware appends `docs/audit.md` lines (no key values, pepper,
-      or description text), with outcome mapping and no silent record loss.
-- [ ] `tracing` layer redacts tokens, digests, pepper, and DSN credentials.
+- [x] Auth places the key **name** in response extensions; the audit
+      middleware appends `docs/audit.md` lines (key name, status transition,
+      outcome) for task requests, including `401`/`403`/`429`. No key values,
+      pepper, digests or description text are written; a failed append turns
+      the response into `500` (no silent loss).
+- [x] A `RedactingWriter` for `tracing` strips `planner_…` tokens, `pepper=` /
+      `sha256=` values and Postgres credentials from every log line.
 - ⏸ checkpoint before G5d.
 
 ### Step 5 — G5d: e2e

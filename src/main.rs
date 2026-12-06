@@ -28,7 +28,9 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
 use tower_http::set_header::SetResponseHeaderLayer;
 
+use planner_server::api::audit::AuditLog;
 use planner_server::api::rate_limit::RateLimiter;
+use planner_server::api::redaction::RedactingMakeWriter;
 use planner_server::api::router::router_with_state;
 use planner_server::api::state::TaskApiState;
 use planner_server::config::{
@@ -294,6 +296,8 @@ fn parquet_path(dsn: &Dsn, data_dir: &Path) -> Result<PathBuf, String> {
 
 /// Build the object-safe storage backend selected by the DSN.
 fn build_store(cfg: &PlannerConfig) -> Result<Arc<dyn DynTaskStore>, String> {
+    fs::create_dir_all(&cfg.data_dir)
+        .map_err(|err| format!("cannot create data dir {}: {err}", cfg.data_dir.display()))?;
     let path = parquet_path(&cfg.dsn, &cfg.data_dir)?;
     let store = DuckDbStore::new(&path)
         .map_err(|err| format!("cannot open store {}: {err}", path.display()))?;
@@ -304,7 +308,12 @@ fn build_store(cfg: &PlannerConfig) -> Result<Arc<dyn DynTaskStore>, String> {
 fn build_state(cfg: &PlannerConfig) -> Result<TaskApiState, String> {
     let keys = load_keys(&cfg.keys_file).map_err(|err| err.to_string())?;
     let limiter = RateLimiter::new(cfg.rate_limit.rps as f64, cfg.rate_limit.burst as f64);
-    Ok(TaskApiState::with_backend(keys, limiter, build_store(cfg)?))
+    Ok(TaskApiState::with_backend(
+        keys,
+        limiter,
+        build_store(cfg)?,
+        Arc::new(AuditLog::new(&cfg.data_dir)),
+    ))
 }
 
 /// Assemble the router, adding HSTS only when this server is the TLS edge.
@@ -404,6 +413,7 @@ fn init_tracing() {
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_target(false)
+        .with_writer(RedactingMakeWriter)
         .init();
 }
 
@@ -532,6 +542,7 @@ mod tests {
             KeysFile::new_empty(),
             RateLimiter::new(50.0, 100.0),
             Arc::new(DuckDbStore::new(&temp.path().join("tasks.parquet")).unwrap()),
+            Arc::new(AuditLog::new(temp.path())),
         );
         (build_app(cfg, state), temp)
     }
