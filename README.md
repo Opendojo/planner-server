@@ -2,6 +2,7 @@
 
 [![docs](https://img.shields.io/badge/docs-rustdoc-blue)](https://Opendojo.github.io/planner-server/planner_server/)
 [![codecov](https://codecov.io/gh/Opendojo/planner-server/branch/main/graph/badge.svg)](https://codecov.io/gh/Opendojo/planner-server)
+[![CI workflow](https://github.com/opendojo/planner-server/actions/workflows/ci.yml/badge.svg)](https://github.com/Opendojo/planner-server/actions)
 
 **planner-server** is a secure, standards-first HTTP API server for **planned
 tasks**. It stores tasks in one Apache Parquet file through DuckDB and serves
