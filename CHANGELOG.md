@@ -27,6 +27,8 @@ lives under `## Pre-release`; releasing renames the top section to
 - Extended the changelog version scheme to SemVer prereleases of the next
   version after a release (ADR-0012), so this section is
   `0.1.1-prerelease.1` rather than a lower `0.1.0-*` version.
+- Allowed `CDLA-Permissive-2.0` in `deny.toml` — the permissive license of
+  `webpki-roots` 1.0.12, pulled in transitively by rustls.
 
 ## [0.1.0] - 2026-12-06
 

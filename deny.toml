@@ -18,6 +18,7 @@ wildcards = "allow"
 version = 2
 confidence-threshold = 0.8
 # AGPL for this crate; permissive terms for its dependencies.
+# CDLA-Permissive-2.0 is used by webpki-roots 1.0.12 (transitive via rustls).
 allow = [
     "AGPL-3.0-or-later",
     "MIT",
@@ -31,6 +32,7 @@ allow = [
     "Zlib",
     "MPL-2.0",
     "CC0-1.0",
+    "CDLA-Permissive-2.0",
     "Unlicense",
     "0BSD",
 ]
