@@ -18,15 +18,18 @@ Binding rules: [AGENTS.md §14](AGENTS.md#14-changelog) and
 - Added a multi-stage `Dockerfile`: pinned Rust 1.99 builder, slim runtime with
   the DuckDB shared library and CA certificates, non-root user, env-driven
   configuration, `/var/lib/planner` volume and a `HEALTHCHECK` on `/readyz`.
-- CI publishes `ghcr.io/opendojo/planner-server` on green `main` pushes and
-  `v*` tags; `.dockerignore` keeps build contexts small.
+- A dedicated `.github/workflows/docker.yml` builds the image, runs
+  `script/docker-smoke.sh` against it, and publishes
+  `ghcr.io/opendojo/planner-server` on `main` pushes and `v*` tags;
+  `.dockerignore` keeps build contexts small.
 - README documents pulling, key generation inside the image, proxy/direct
   runs, healthchecks and local builds, including Podman rootless volume flags
   and `--format docker` to retain the healthcheck.
 - Image defaults to `PLANNER_ENV=dev` with a publishable plaintext port;
   production is opted into via a loopback proxy hop or direct TLS.
-- CI builds with Docker media types (`provenance: false`) so the healthcheck
-  survives in images pulled by Podman.
+- The image is built with Docker media types (`provenance: false`) so the
+  healthcheck survives in images pulled by Podman; the smoke script also runs
+  locally with `podman`.
 
 ## Release [0.1.2] - 2026-12-06
 

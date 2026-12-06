@@ -101,9 +101,11 @@ curl -fsS http://127.0.0.1:8080/readyz   # {"status":"ready"}
 ### Docker
 
 The multi-stage `Dockerfile` builds the binary with Rust 1.99, copies the
-DuckDB shared library into a slim runtime, and runs as a non-root user. CI
-publishes `ghcr.io/opendojo/planner-server` on green `main` pushes (`latest`)
-and on `v*` tags (the version tag).
+DuckDB shared library into a slim runtime, and runs as a non-root user. The
+dedicated `.github/workflows/docker.yml` builds the image, runs
+`script/docker-smoke.sh` against it, and publishes
+`ghcr.io/opendojo/planner-server` on pushes to `main` (`latest`) and on `v*`
+tags (the version tag).
 
 Create a volume and issue a key through the same image. The plaintext is
 printed once — store it in your secret manager:
