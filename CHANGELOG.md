@@ -11,6 +11,18 @@ the `vX.Y.Z` git tag always match.
 Binding rules: [AGENTS.md §14](AGENTS.md#14-changelog) and
 [ADR-0012](docs/adr/0012-changelog-dated-sections.md).
 
+## Release [0.2.0] - 2026-12-06
+
+### [0.2.0] 2026-12-06 - Publish a container image for easy hosting
+
+- Added a multi-stage `Dockerfile`: pinned Rust 1.99 builder, slim runtime with
+  the DuckDB shared library and CA certificates, non-root user, env-driven
+  configuration, `/var/lib/planner` volume and a `HEALTHCHECK` on `/readyz`.
+- CI publishes `ghcr.io/opendojo/planner-server` on green `main` pushes and
+  `v*` tags; `.dockerignore` keeps build contexts small.
+- README documents pulling, key generation inside the image, proxy/direct
+  runs, healthchecks and local builds.
+
 ## Release [0.1.2] - 2026-12-06
 
 ### [0.1.2] 2026-12-06 - Document API key issuance and rotation

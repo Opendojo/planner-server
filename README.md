@@ -98,6 +98,52 @@ systemctl enable --now planner-server
 curl -fsS http://127.0.0.1:8080/readyz   # {"status":"ready"}
 ```
 
+### Docker
+
+The multi-stage `Dockerfile` builds the binary with Rust 1.99, copies the
+DuckDB shared library into a slim runtime, and runs as a non-root user. CI
+publishes `ghcr.io/opendojo/planner-server` on green `main` pushes (`latest`)
+and on `v*` tags (the version tag).
+
+Create a volume and issue a key through the same image. The plaintext is
+printed once — store it in your secret manager:
+
+```bash
+docker volume create planner-data
+docker run --rm -v planner-data:/var/lib/planner \
+  ghcr.io/opendojo/planner-server:latest \
+  keys generate --name=ci > ci.key
+chmod 600 ci.key
+```
+
+Run the service behind your TLS reverse proxy:
+
+```bash
+docker run -d --name planner -p 8080:8080 \
+  -v planner-data:/var/lib/planner \
+  -e PLANNER_ENV=production \
+  -e PLANNER_EXPOSURE=proxy \
+  ghcr.io/opendojo/planner-server:latest
+```
+
+For `direct` exposure, mount the certificate pair and override the address:
+
+```bash
+docker run -d --name planner -p 8443:8443 \
+  -v planner-data:/var/lib/planner \
+  -v /etc/planner/certs:/etc/planner/certs:ro \
+  -e PLANNER_EXPOSURE=direct \
+  -e PLANNER_ADDR=0.0.0.0:8443 \
+  -e PLANNER_TLS_CERT=/etc/planner/certs/cert.pem \
+  -e PLANNER_TLS_KEY=/etc/planner/certs/key.pem \
+  ghcr.io/opendojo/planner-server:latest
+```
+
+The image has a built-in `HEALTHCHECK` on `/readyz`. The named volume holds
+`tasks.parquet`, `audit.jsonl` and `keys.json` — back up the volume as
+described under [Storage and backup](#storage-and-backup). To build locally
+instead of pulling: `docker build -t planner-server .`.
+
 ## Configuration
 
 | Variable | Default | Purpose |
@@ -249,7 +295,7 @@ not Cargo dependencies.
 
 Versions follow SemVer and match `Cargo.toml`. Each release has an annotated
 git tag (`vX.Y.Z`) and a dated section in [CHANGELOG.md](CHANGELOG.md). The
-current release is **v0.1.2**; the historical build checklist is kept in
+current release is **v0.2.0**; the historical build checklist is kept in
 [`docs/history/TASKS.md`](docs/history/TASKS.md).
 
 ## License
