@@ -15,6 +15,8 @@
   mandatory TLS 1.3, strict input validation, rate limiting, ETag-based
   optimistic concurrency, audit logging.
 
+![CI workflow](https://github.com/opendojo/planner-server/actions/workflows/ci.yml/badge.svg)
+
 ## Table of contents
 
 - [Planner Server](#planner-server)
@@ -26,6 +28,7 @@
     - [Status vocabulary](#status-vocabulary)
   - [API overview](#api-overview)
   - [Storage](#storage)
+    - [Backup and restore](#backup-and-restore)
   - [Deployment](#deployment)
     - [Behind a reverse proxy (`PLANNER_EXPOSURE=proxy`, the default)](#behind-a-reverse-proxy-planner_exposureproxy-the-default)
     - [Directly on the network (`PLANNER_EXPOSURE=direct`)](#directly-on-the-network-planner_exposuredirect)
