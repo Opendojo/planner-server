@@ -14,13 +14,11 @@ OpenAPI 3.1). Default storage: one Apache Parquet file through DuckDB,
 swappable to PostgreSQL via configuration. There is **no front-end in this
 repository**.
 
-**Current state: G4 nearly complete** (G1–G3 done; G4 core done — axum
-router, Bearer auth with per-method scopes, rate limiting, JSON:API envelope,
-OpenAPI 3.1 via utoipa 5, task CRUD wired through the store with ETag /
-`If-Match` and `409` on illegal transitions; 138 tests, all gates green).
-Next: the G4 OpenAPI paths / schemas follow-up, then **G5** — server
-hardening (audit log, TLS termination, graceful shutdown, secret redaction,
-e2e; see [TASKS.md](TASKS.md)).
+This file states the **direction and the rules** only: module layout (§3),
+one-way dependencies (§6), binding standards (§8), and decisions (§16).
+Implementation status, the roadmap, and per-step checkboxes live in
+[TASKS.md](TASKS.md); the README describes how to install, configure and
+operate the server. Do not duplicate progress notes here — update TASKS.md.
 
 ## 2. Non-negotiables
 
@@ -52,7 +50,7 @@ planner-server/                  ← single Cargo package (library + binary)
 ├── rust-toolchain.toml          channel = "1.99.x"; components rustfmt, clippy
 ├── AGENTS.md  README.md  CHANGELOG.md
 ├── .gitignore                   /target, /data, /config
-├── openapi/planner.openapi.yaml ← source of truth for the API contract
+├── openapi/planner.openapi.yaml ← generated, drift-checked contract artifact
 ├── docs/adr/                    ADR-0001-….md, one decision per file
 ├── script/files-checksum.sh     sha256 of every file — integrity snapshot (session hygiene, §2/§5)
 ├── data/                        runtime: tasks.parquet, audit.jsonl (git-ignored)
@@ -98,8 +96,8 @@ planner-server/                  ← single Cargo package (library + binary)
 
 **Dependency rule (strictly one-way, at module level):** `main →
 {api, store, config}` · `api → {domain, store}` · `store → domain` ·
-`config → ∅` · `domain → std, serde, thiserror, uuid, chrono` (TODO:
-confirm exact set; **no tokio, no I/O**). No module may `use` a module
+`config → ∅` · `domain → std, serde, thiserror, uuid, chrono`
+(**no tokio, no I/O**). No module may `use` a module
 that depends on it (transitively) — **no cycles**. Within one package this
 graph is a **review-enforced convention** (the compiler does not check
 intra-crate module dependencies): flag violations in PR review; if the
@@ -135,7 +133,7 @@ codebase outgrows that discipline, split into a crate workspace via ADR
 
 **CI gates — ALL must pass before merge:** fmt check · clippy · tests ·
 `cargo doc` build · OpenAPI drift (regenerate + `git diff --exit-code`) ·
-audit. CI provider: TODO (GitHub Actions assumed).
+audit. CI provider: GitHub Actions (§16#10).
 
 ## 6. Architecture rules
 
@@ -186,7 +184,7 @@ Normative invariants:
   this file + README + storage CHECK constraints.
 - `substate` ∈ { `OK` (default), `ERROR`, `SUSPENDED` }; `ERROR` /
   `SUSPENDED` SHOULD carry `reason`.
-- **Transitions** (proposed — TODO confirm via §16):
+- **Transitions** (confirmed — §16#3 locked, ADR-0003):
   `PENDING → NEEDS-ACTION → IN-PROCESS → COMPLETED → CHECKED → ACTED`;
   `PENDING → CANCELLED`; `NEEDS-ACTION → CANCELLED`;
   `IN-PROCESS → FAILED | CANCELLED`; `COMPLETED → IN-PROCESS` (reopen);
@@ -207,18 +205,23 @@ human summary is in [README §Standards](README.md#standards--compliance).
 | JSON | RFC 8259 | all bodies; UTF-8 |
 | HTTP | RFC 9110 / RFC 9112 | methods & status codes per RFC; `ETag` on task GETs; `If-Match` required on writes (absent → `400`, mismatch → `412`); `Retry-After` on `429` |
 | TLS | RFC 8446 | 1.3 only (rustls); plaintext is a dev-only escape hatch, refused in production |
-| JSON:API | v1.1 | media type `application/vnd.api+json` for task payloads; resource envelope on all responses; `errors` member for failures; `page[number]` / `page[size]` for pagination |
-| OpenAPI | 3.1 (3.1.0) | `openapi/planner.openapi.yaml` is the contract; generated from code (utoipa 5, [ADR-0009](docs/adr/0009-openapi-3-1-via-utoipa-5.md)); CI fails on drift |
-| Problem Details | RFC 9457 | error members: `type` URI (`https://…/errors/<kebab-name>`), `title`, `status`, `detail`, `instance` |
+| JSON:API | v1.1 | media type `application/vnd.api+json` for task payloads; resource envelope on all responses; `errors` member for failures; `page[number]` / `page[size]` for pagination; `deny_unknown_fields` on every request envelope (ADR-0011) |
+| OpenAPI | 3.1 (3.1.0) | `openapi/planner.openapi.yaml` is the generated, drift-checked contract artifact; generated from code (utoipa 5, [ADR-0009](docs/adr/0009-openapi-3-1-via-utoipa-5.md)); CI fails on drift |
+| Problem Details | RFC 9457 | error members inside the JSON:API `errors` object: `type` URI (`https://…/errors/<kebab-name>`), `title`, `status` (**number** — ADR-0010), `detail`, `instance` |
 | UUID | RFC 9562 | task IDs are **v7**; generated server-side only (v1 rejects client IDs) |
 | Date/Time | RFC 3339 | all timestamps UTC with `Z` suffix |
 | iCalendar `VTODO` | RFC 5545 §3.8.1.11, redefined by RFC 10051 §11.2 | status values: `PENDING` (default, 10051), `NEEDS-ACTION`, `IN-PROCESS`, `COMPLETED`, `CANCELLED` (5545), `FAILED` (10051); compare case-insensitively |
 | Task Extensions to iCalendar | RFC 10051 | `SUBSTATE` `OK` / `ERROR` / `SUSPENDED`; `REASON` expected with non-`OK` substates; `ESTIMATED-DURATION` as ISO 8601 duration |
 | OAuth 2.0 / Bearer | RFC 6749 / RFC 6750 | `Authorization: Bearer planner_…`; `401` + `WWW-Authenticate: Bearer realm="planner"` on bad keys |
 | OAuth 2.0 security BCP | RFC 8725 | keys stored hashed (SHA-256 + pepper), constant-time compare, plaintext shown once |
-| JSON Patch / Merge Patch | RFC 6902 / RFC 7386 | accepted on `PATCH` as alternative request bodies |
-| Sunset | RFC 8594 | deprecated versions send `Sunset` + `Deprecation` headers |
-| Keep a Changelog / SemVer | v1.1.0 / 2.0.0 | `CHANGELOG.md`: `[Unreleased]` + fixed categories; version = `Cargo.toml` (rules: §14) |
+| JSON Patch / Merge Patch | RFC 6902 / RFC 7386 | **reference — not accepted in v1**: `PATCH` takes the JSON:API envelope only; other media types rejected ([ADR-0011](docs/adr/0011-standards-profile.md)) |
+| Sunset | RFC 8594 | emitted only when a version is actually deprecated; none in v1 ([ADR-0011](docs/adr/0011-standards-profile.md)) |
+| Changelog / SemVer | ADR-0012 / 2.0.0 | `CHANGELOG.md`: versioned dated sections under `## Pre-release` (`0.0.x` pre-release, released version = `Cargo.toml`); no fixed categories (rules: §14) |
+
+The binding / reference status of each row is defined by
+[ADR-0011](docs/adr/0011-standards-profile.md): JSON:API-first wire contract,
+problem-detail members inside the `errors` object, and no unimplemented
+patch-format or deprecation promises.
 
 ## 9. API contract (rules)
 
@@ -237,14 +240,15 @@ Routes (full table: [README §API overview](README.md#api-overview)):
 - All 4xx/5xx bodies are JSON:API `errors`; 5xx details are generic
   (“Internal error”) — specifics go to logs, never to the client.
 - API versioning: URI prefix `/api/v1`. Breaking changes ⇒ new major
-  version in parallel + `Sunset` header on the old one.
+  version in parallel + `Sunset` header on the old one. No v1 version is
+  deprecated, so no headers are sent now (ADR-0011).
 
 ## 10. Storage rules
 
 - Default backend: DuckDB over `$PLANNER_DATA_DIR/tasks.parquet`.
   Backends are selected by `PLANNER_DSN` — the DSN **scheme** picks the
   backend (`duckdb:…` default; `postgres://…` requires the `postgres`
-  feature); postgres is a stub until G6.
+  feature); postgres is a stub and out of scope for v1.
 - **Atomic writes** ([ADR-0007](docs/adr/0007-atomic-whole-file-rewrite.md)): the
   whole dataset is rewritten to `tasks.parquet.tmp` inside the
   transaction, then `rename`d over the original. No partially written
@@ -253,9 +257,9 @@ Routes (full table: [README §API overview](README.md#api-overview)):
   feeds both the parquet writer and the SQL DDL — parquet and postgres MUST
   stay in lockstep (types table: [README §Storage](README.md#storage)).
 - `postgres` is a cargo feature (`--features postgres`), **off by default**;
-  the implementation stays a stub until needed. CI runs the contract suite
-  against postgres only when the feature is enabled (TODO: testcontainers).
-- Backups = copying the parquet file; the runbook lives in the README (TODO).
+  its implementation is a stub (§16#22). CI runs the contract suite against
+  postgres only when the feature is enabled.
+- Backups = copying the parquet file; the runbook lives in the README.
 
 ## 11. Security rules
 
@@ -263,7 +267,7 @@ Checklist for every new / changed endpoint:
 
 - [ ] Authenticated (Bearer key; scopes `read` / `write` — locked via [ADR-0005](docs/adr/0005-api-key-storage.md))
 - [ ] Input deserialized with `deny_unknown_fields` + domain validation
-- [ ] Rate-limited (per-key token bucket; 50 rps / burst 100 — defaults open, §16#8)
+- [ ] Rate-limited (per-key token bucket; 50 rps / burst 100 — locked default, §16#8)
 - [ ] Audited (`audit.jsonl`: ts, key name, method, path, task id,
       old → new status, outcome; **no** key values, **no** description text)
 - [ ] Error mapping picks a safe `detail` per error kind (no paths/SQL/stacks)
@@ -286,17 +290,16 @@ revoked keys → `401`.
 | unit | in-module `#[cfg(test)]` in each module | domain rules, transitions, validation, id/time round-trips, config parsing |
 | contract | `tests/backend_contract.rs` | one suite, **every** backend: CRUD, version conflicts, list/filter/paginate, round-trip fidelity. DuckDB always; PG when the feature is on |
 | integration | `tests/api.rs` | full router + real DuckDB in a tempdir; assert wire-level facts: media types, `ETag`/`If-Match`, status codes, error shapes |
-| e2e | `tests/e2e.rs` | spawn the built binary on a real port (TODO: confirm scope) |
+| e2e | `tests/e2e.rs` | spawn the built binary on a real port (§16#13) |
 
 - The contract suite is **the** guarantee that the postgres switch stays
   safe — a failing backend contract is a blocking CI failure.
 - Determinism: injected clock, tempdirs, no network outside the feature-PG
   tests.
-- Snapshots: `insta` for JSON fixtures (TODO: confirm). Property tests:
-  `proptest` for transitions + (de)serialization round-trips (TODO: confirm).
-- Coverage targets (proposed — TODO confirm; enforce with
-  `cargo llvm-cov`): domain ≥ 90% · store ≥ 80% · api ≥ 70% ·
-  config ≥ 80%.
+- Snapshot and property-test crates are optional: adopt them only when a
+  specific test needs them; do not add dependencies speculatively.
+- Coverage targets (locked, §16#9; enforced with `cargo llvm-cov` in CI):
+  domain ≥ 90% · store ≥ 80% · api ≥ 70% · config ≥ 80%.
 
 ## 13. Code style
 
@@ -314,32 +317,35 @@ revoked keys → `401`.
   `echo` / `printf` command strings — that is the fragile path to avoid.
 - **Dependencies:** every addition needs a one-paragraph PR justification
   (what it replaces, maintenance status, size). Baseline set (confirmed,
-  pinned in `Cargo.lock`): `tokio`, `axum` (confirmed in G4),
+  pinned in `Cargo.lock`): `tokio`, `axum`,
   `hyper`, `tower`, `serde` + `serde_json`, `thiserror`, `uuid` (v7),
   `chrono`, `duckdb`, `rustls` + `tokio-rustls`, `tower-http`, `utoipa`
   (ADR-0009), `tracing` + `tracing-subscriber`, `sha2`, `constant_time_eq`.
 
 ## 14. Changelog
 
-`CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
-(v1.1.0); versions follow [SemVer](https://semver.org/) (2.0.0) and MUST
-match `version` in `Cargo.toml`. Dates: RFC 3339 (`YYYY-MM-DD`).
+`CHANGELOG.md` records changes as chronological dated sections, newest first
+([ADR-0012](docs/adr/0012-changelog-dated-sections.md)); versions follow
+[SemVer](https://semver.org/) (2.0.0) and MUST match `version` in
+`Cargo.toml`. This replaces the Keep a Changelog category layout.
 
 Rules:
 
-- Every user-visible change MUST add an entry under `## [Unreleased]` in the
-  **same PR** that lands the change. Categories, in order: `### Added`,
-  `### Changed`, `### Deprecated`, `### Removed`, `### Fixed`,
-  `### Security` (omit empty ones).
-- Entry style: one imperative fragment per line ("Add Parquet compaction
+- Every user-visible change MUST add an entry under `## Pre-release` in the
+  **same PR** that lands the change, headed by
+  `### [x.y.z] YYYY-MM-DD (HH:MM if needed) - one line synthetic title`.
+  Pre-release sections use `0.0.x` versions assigned oldest → newest from
+  git history; a released section bears the version from `Cargo.toml`. Take
+  the date/title from `git log` (or today's date for uncommitted work); do
+  not invent an ordering by category.
+- Bullets keep one imperative fragment per line ("Add Parquet compaction
   policy"); for significant decisions, cite the ADR ("… (ADR-0003)").
 - Never rewrite dated sections after release; never delete entries —
-  corrections get a new `### Fixed` / clarifying entry instead.
-- **Releasing** (maintainer; the ceremony is an open decision, §16):
-  rename `[Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD`, add a fresh empty
-  `[Unreleased]` above it, bump `Cargo.toml` to `X.Y.Z`, tag `vX.Y.Z`.
-  Pre-1.0: new features → `0.(Y+1).0`, fixes → `0.Y.(Z+1)`; a breaking API
-  change before 1.0 MUST be called out in the PR description.
+  corrections get a new dated section.
+- **Releasing**: rename `## Pre-release` to `## [X.Y.Z] - YYYY-MM-DD`, add a
+  fresh empty `## Pre-release` above it, bump `Cargo.toml` to `X.Y.Z`, tag
+  `vX.Y.Z`. Pre-1.0: new features → `0.(Y+1).0`, fixes → `0.Y.(Z+1)`; a
+  breaking API change before 1.0 MUST be called out in the PR description.
 - Pure refactors / test-only / doc-internal changes need no entry — the PR
   description must say "no changelog entry (reason)".
 
@@ -355,35 +361,42 @@ Rules:
 - [ ] §11 security checklist applied to new / changed endpoints
 - [ ] Contract / standard changed ⇒ AGENTS.md + README + ADR updated in the
       same PR
-- [ ] `CHANGELOG.md` `[Unreleased]` updated per §14 — or the PR says why not
+- [ ] `CHANGELOG.md` dated `## Pre-release` section updated per §14 — or the
+      PR says why not
 - [ ] `Cargo.lock` committed; dependency additions justified (§13)
 
-## 16. Open decisions (maintainer TODOs)
+## 16. Decision register
 
 Process: discuss → **ADR** in `docs/adr/` (numbered, short) → update this
-file + README → implement test-first.
+file (and the README where the decision is user-visible) → implement
+test-first. Status values: locked, open, deferred, or out of scope. Delivery
+order is tracked in [TASKS.md](TASKS.md), not here.
 
-| # | Decision | Proposed default | Status |
+| # | Decision | Default / outcome | Status |
 |---|---|---|---|
-| 1 | License | AGPL-3.0-or-later | done (G3) — `LICENSE` + ADR-0008 | locked |
-| 2 | HTTP framework | axum (tokio / hyper / tower) | done (G4) — axum 0.8 in use | locked |
-| 3 | Final status set + transition graph | §7 table | **open** — vocabulary + graph adopted as proposed ([ADR-0003](docs/adr/0003-icalendar-status-vocabulary.md)); final confirmation pending |
-| 4 | Assignee model | free-form string; user/ID references later | **open** |
-| 5 | API-key scopes | `read` / `write` | done (G2) — [ADR-0005](docs/adr/0005-api-key-storage.md) | locked |
-| 6 | OpenAPI: utoipa-generated vs hand-maintained YAML; 3.1 vs 3.2 | utoipa 5, OpenAPI 3.1 | done (G4) — [ADR-0009](docs/adr/0009-openapi-3-1-via-utoipa-5.md) | locked |
-| 7 | Parquet write / compaction strategy | atomic whole-file rewrite | done (G3) — [ADR-0007](docs/adr/0007-atomic-whole-file-rewrite.md) | locked |
-| 8 | Rate-limit algorithm + defaults | token bucket 50 rps / burst 100 | **open** |
-| 9 | Coverage thresholds | 90 / 80 / 70 / 80 | **open** |
-| 10 | CI provider + pipeline | GitHub Actions | **open** |
-| 11 | Docker image / deployment target | — | **open** |
-| 12 | Observability | `tracing` → structured stdout; OTLP later | **open** |
-| 13 | E2E test layer (binary over a real port) | include | confirm |
-| 14 | Changelog release / tag ceremony | §14 proposed process (rename, bump, tag) | confirm |
-| 15 | `TaskId` wire form: canonical UUID **string** in JSON (serde_json is always "human-readable", even `to_vec`); 16-byte column mapping lives in the store layer | done (G1) — [ADR-0004](docs/adr/0004-uuidv7-task-ids.md) | locked |
-| 16 | Time wire format: RFC 3339 `Z` suffix + minimal **lossless** fractional seconds (never truncated, round-trip safe) | done (G1) | locked |
-| 17 | A task may be **created** in any status except the terminal `ACTED` (creation ≠ a graph edge, but must not skip to terminal) | done (G1) | locked |
-| 18 | `ESTIMATED-DURATION` validation: hand-rolled minimal ISO 8601 (`[+-]P[nW][nD][T[nH][nM][nS]]]`, calendar `Y`/`M` rejected); no `chrono::Duration` dependency in the domain | done (G1) | locked |
-| 19 | **Candidate storage backends** beyond the committed pair (duckdb default, postgres feature): **sqlite** (file-based, inherits the copy-as-backup + atomic-rewrite model) is the most plausible; others (e.g. mysql) open. The extension point is settled (`Dsn` enum + `TaskStore` trait + contract suite); each new backend requires its own ADR + driver-crate justification (§13) + a contract-suite CI run. The `dsn` crate was evaluated and rejected (non-standard `protocol(address)` grammar; we only detect the scheme) | **open** (track, don't pre-build) |
+| 1 | License | AGPL-3.0-or-later (`LICENSE`) | locked — [ADR-0008](docs/adr/0008-license-agpl.md) |
+| 2 | HTTP framework | axum (tokio / hyper / tower) | locked |
+| 3 | Final status set + transition graph | §7 table | locked — [ADR-0003](docs/adr/0003-icalendar-status-vocabulary.md) |
+| 4 | Assignee model | free-form string; user/ID references later | open |
+| 5 | API-key scopes | `read` / `write` | locked — [ADR-0005](docs/adr/0005-api-key-storage.md) |
+| 6 | OpenAPI: utoipa-generated vs hand-maintained YAML; 3.1 vs 3.2 | utoipa 5, OpenAPI 3.1 | locked — [ADR-0009](docs/adr/0009-openapi-3-1-via-utoipa-5.md) |
+| 7 | Parquet write / compaction strategy | atomic whole-file rewrite | locked — [ADR-0007](docs/adr/0007-atomic-whole-file-rewrite.md) |
+| 8 | Rate-limit algorithm + defaults | token bucket 50 rps / burst 100 | locked |
+| 9 | Coverage thresholds | domain ≥ 90 / store ≥ 80 / api ≥ 70 / config ≥ 80 | locked |
+| 10 | CI provider + pipeline | GitHub Actions | locked |
+| 11 | Docker image / deployment target | — | deferred |
+| 12 | Observability | `tracing` → structured stdout; OTLP later | locked |
+| 13 | E2E test layer (binary over a real port) | include | locked |
+| 14 | Changelog release / tag ceremony | §14 process (rename, bump, tag) | locked |
+| 15 | `TaskId` wire form: canonical UUID **string** in JSON (serde_json is always "human-readable", even `to_vec`); 16-byte column mapping lives in the store layer | [ADR-0004](docs/adr/0004-uuidv7-task-ids.md) | locked |
+| 16 | Time wire format: RFC 3339 `Z` suffix + minimal **lossless** fractional seconds (never truncated, round-trip safe) | lossless RFC 3339 `Z` | locked |
+| 17 | A task may be **created** in any status except the terminal `ACTED` (creation ≠ a graph edge, but must not skip to terminal) | any non-terminal initial state | locked |
+| 18 | `ESTIMATED-DURATION` validation: hand-rolled minimal ISO 8601 (`[+-]P[nW][nD][T[nH][nM][nS]]]`, calendar `Y`/`M` rejected); no `chrono::Duration` dependency in the domain | minimal ISO 8601, no new dependency | locked |
+| 19 | **Candidate storage backends** beyond the committed pair (duckdb default, postgres feature): **sqlite** (file-based, inherits the copy-as-backup + atomic-rewrite model) is the most plausible; others (e.g. mysql) open. The extension point is settled (`Dsn` enum + `TaskStore` trait + contract suite); each new backend requires its own ADR + driver-crate justification (§13) + a contract-suite CI run. The `dsn` crate was evaluated and rejected (non-standard `protocol(address)` grammar; we only detect the scheme) | sqlite is the plausible next candidate | open (track, don't pre-build) |
+| 20 | JSON:API error `status` member type | JSON number (RFC 9457 style) | locked — [ADR-0010](docs/adr/0010-numeric-error-status.md) |
+| 21 | Standards profile | JSON:API 1.1 + current wire practice; patch formats / Sunset deferred | locked — [ADR-0011](docs/adr/0011-standards-profile.md) |
+| 22 | PostgreSQL backend in v1 | out of scope — stub stays; DuckDB is the v1 backend | out of scope |
+| 23 | Changelog layout | versioned dated sections (`### [x.y.z] YYYY-MM-DD …`) under `## Pre-release`, no fixed categories | locked — [ADR-0012](docs/adr/0012-changelog-dated-sections.md) |
 
 
 

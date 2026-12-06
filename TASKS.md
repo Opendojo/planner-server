@@ -1,6 +1,10 @@
 # Tasks
 
-Implementation checklist for `planner-server`.
+Implementation checklist for `planner-server`. **This file is the single
+source of truth for implementation status**: AGENTS.md states the direction
+and rules; README.md describes installation, API, deployment and operation.
+Every step below carries a `[ ]` / `[x]` marker; do not restate progress in
+the other two documents.
 
 **Working protocol**
 
@@ -9,10 +13,101 @@ Implementation checklist for `planner-server`.
   jumps across groups on its own (keeps the work reviewable).
 - TDD per AGENTS.md §12: failing test first, then minimal code, same PR.
 - Every group ends with: gates green (`fmt --check` · `clippy -D warnings`
-  · `test` · `cargo doc`), `CHANGELOG.md` `[Unreleased]` updated
-  (AGENTS.md §14), and this file updated.
+  · `test` · `cargo doc`), `CHANGELOG.md` `## Pre-release` updated with a
+  versioned dated section (AGENTS.md §14), and this file updated.
 - Open decisions (AGENTS.md §16) are consulted **at the group that needs
   them**, at the preceding ⏸ checkpoint.
+
+## Finish plan (v1)
+
+Decisions locked 2026-12-06 at step 0 (docs-only, done):
+
+- License: **AGPL-3.0-or-later** (ADR-0008); no MIT fallback.
+- **No PostgreSQL backend in v1** — `PgStore` stays a stub (AGENTS.md §16#22).
+- Standards profile: JSON:API 1.1 + current wire practice (ADR-0011);
+  RFC 6902/7386 are reference-only, `Sunset`/`Deprecation` only on
+  deprecation, error `status` stays a JSON number (ADR-0010) and `instance`
+  is added.
+- Rate limit 50 rps / burst 100; `tracing` → structured stdout; e2e included;
+  GitHub Actions CI; coverage 90 / 80 / 70 / 80; §14 changelog ceremony.
+- Status set + transition graph confirmed (§16#3, ADR-0003).
+
+- [x] Step 0 (docs-only): ADR-0010 + ADR-0011 and updates to AGENTS.md
+      (direction / decision register), README.md (standards + error example),
+      TASKS.md (this plan), CHANGELOG.md. No behavior changed.
+
+### Step 1 — G4.5: wire conformance + real OpenAPI (next)
+
+- [ ] RED tests for `application/vnd.api+json` on task payloads and request
+      `Content-Type`; numeric `status` + `instance` in error bodies; unknown
+      `data.*` fields → `400`; patch body `id` must match the path id.
+- [ ] GREEN: add `deny_unknown_fields` to `CreateData` / `PatchData` in
+      `src/api/handlers/tasks.rs`; make `PatchData._id` a checked `id` and
+      reject a mismatch with `400`; apply the vendor media type to task
+      responses/requests; add `instance` in `src/api/jsonapi.rs`.
+- [ ] Annotate handlers with utoipa `#[utoipa::path]` + `ToSchema`;
+      regenerate `openapi/planner.openapi.yaml`; lock the drift check to a
+      real contract.
+- ⏸ checkpoint before G5a.
+
+**`deny_unknown_fields` solution:** `CreateRequest` / `PatchRequest` and the
+`TaskDraft` / `TaskPatch` attribute structs already deny unknown fields; only
+the middle `data` structs (`CreateData`, `PatchData`) are open. Adding the
+attribute there closes the gap. No `flatten` is used — serde cannot combine
+`deny_unknown_fields` with `flatten`. The ignored `PatchData.id` becomes a
+checked field rather than `_id`.
+
+### Step 2 — G5a: composition root
+
+- [ ] Remove `TaskApiState::new()` / `Default` and the `router()` convenience:
+      the library default hides an `expect` (AGENTS.md §5) and a shared temp
+      path.
+- [ ] Keep `TaskApiState::with_backend(keys, limiter, store)` as the only
+      constructor. `main` builds the store from `cfg.dsn`, loads
+      `cfg.keys_file`, and creates the limiter from `cfg.rate_limit`.
+- [ ] Unit / router tests build their own tempdir store; integration tests
+      already do this (`tests/api.rs::Api::new`).
+- [ ] Wire `readiness` to `store.ping()` (`503` on failure); serve plaintext
+      on loopback for dev/test.
+- ⏸ checkpoint before G5b.
+
+### Step 3 — G5b: transport + lifecycle
+
+- [ ] Add rustls / tokio-rustls / tower-http / tracing dependencies with the
+      §13 one-paragraph justifications; extend tokio features (net,
+      rt-multi-thread, signal, macros, io-util); commit `Cargo.lock`.
+- [ ] TLS 1.3 termination from `TlsConfig::Certs`; `direct` sends HSTS;
+      production exposure rules are already validated in `config/env.rs`.
+- [ ] Graceful shutdown on SIGTERM / SIGINT.
+- ⏸ checkpoint before G5c.
+
+### Step 4 — G5c: audit + secret redaction
+
+- [ ] Bearer middleware stores the key **name** in request extensions; the
+      audit middleware appends `docs/audit.md` lines (no key values, pepper,
+      or description text), with outcome mapping and no silent record loss.
+- [ ] `tracing` layer redacts tokens, digests, pepper, and DSN credentials.
+- ⏸ checkpoint before G5d.
+
+### Step 5 — G5d: e2e
+
+- [ ] `tests/e2e.rs` spawns the built binary on a real port (dev plaintext +
+      TLS variant), exercises create → GET → PATCH → DELETE with ETag,
+      401 / 403 / 429 and audit-line presence.
+- ⏸ final scope check before G6.
+
+### Step 6 — G6: release readiness
+
+- [ ] GitHub Actions: fmt, clippy, tests, `cargo doc`, OpenAPI drift,
+      `cargo audit` + `cargo deny`; coverage thresholds 90 / 80 / 70 / 80;
+      backup runbook in the README.
+- [ ] Docs pass warning-free; §14 ceremony: rename `## Pre-release` to
+      `## [0.1.0] - YYYY-MM-DD`, add a fresh empty `## Pre-release`, bump
+      `Cargo.toml`, tag `v0.1.0`.
+
+Rough estimate for steps 1–6: **~8–11 PRs / 6–10 focused days**, excluding a
+real PostgreSQL backend. Docker, OTLP and other storage backends stay in
+AGENTS.md §16, not in this v1 plan.
 
 ## G1 — Foundation: package layout + domain core
 
@@ -35,7 +130,7 @@ defaults?)
 - [x] domain `validate.rs` — length / format rules + tests
 - [x] domain `task.rs` — `Task`, `TaskDraft`, `TaskPatch` + tests
 - [x] domain `error.rs` — `DomainError` (thiserror) + tests
-- [x] gates green; CHANGELOG `[Unreleased]` entry
+- [x] gates green; CHANGELOG versioned dated entry (`[0.0.2]`)
 
 **G1 done (2026-11-29).** 40 unit tests; fmt / clippy / tests / docs all
 green. Decisions recorded: AGENTS.md §16 #15–18 (`TaskId` wire form,
@@ -119,20 +214,18 @@ defaults. Closed: #5 scopes (locked in G2) and #6 OpenAPI (utoipa 5 / 3.1 —
       `DELETE` require `If-Match` (absent → `400`, mismatch → `412`) and map
       `StoreError::VersionConflict` → `412`
 - [x] `409` on an illegal status transition (domain `DomainError` → API `409`)
-- [ ] OpenAPI document: populate `paths` / `schemas` beyond the scaffold so
-      the drift check compares a real contract
-- [x] scope enforcement: `read` keys rejected on mutations with `403`;
-      `write` keys retain read (ADR-0005)
+- [ ] OpenAPI document: populate `paths` / `schemas` beyond the scaffold so the drift check compares a real contract
+- [x] scope enforcement: `read` keys rejected on mutations with `403`; `write` keys retain read (ADR-0005)
 - ⏸ checkpoint (asks: #8 / #12 defaults? — gate G5)
 
 **G4 core done (2026-12-06).** 138 tests (91 lib + 7 bin + 11 api + 29
-contract); all gates green. The OpenAPI paths / schemas follow-up stays open;
-G5 starts in the next commit.
+contract); all gates green. The OpenAPI paths / schemas follow-up is step 1 of
+the [finish plan](#finish-plan-v1); the detailed G5/G6 steps are there too.
 
 ## G5 — Server hardening
 
-Needs decisions: **#8** rate limit defaults, **#12** observability,
-**#13** e2e layer
+Decisions locked (2026-12-06): **#8** 50 rps / burst 100, **#12** tracing →
+stdout, **#13** e2e included — see the finish plan for the ordered steps.
 
 - [ ] `main.rs`: TLS 1.3 termination, graceful shutdown, composition root
 - [ ] audit log: `audit.jsonl` appender (no secrets, no description text)
@@ -143,31 +236,37 @@ Needs decisions: **#8** rate limit defaults, **#12** observability,
 
 ## G6 — Release readiness
 
-Needs decisions: **#1** license, **#9** coverage, **#10** CI, **#11** Docker,
-**#14** changelog ceremony
+Decisions locked (2026-12-06): **#1** AGPL (ADR-0008), **#9** coverage
+90/80/70/80, **#10** GitHub Actions, **#11** Docker deferred, **#14** §14
+ceremony at `0.1.0` — see the finish plan.
 
-- [ ] `LICENSE` + Cargo metadata
+- [x] `LICENSE` + Cargo metadata — AGPL-3.0-or-later (ADR-0008)
 - [ ] CI pipeline (all gates + OpenAPI drift + audit)
 - [ ] coverage targets enforced (`cargo llvm-cov`)
 - [ ] `cargo audit` + `cargo deny` clean
 - [ ] docs pass: `cargo doc` warning-free, examples compile
-- [ ] release `0.2.0` (rename Unreleased, bump, tag — §14 ceremony)
+- [ ] release `0.1.0` (rename `## Pre-release` to `## [0.1.0] - YYYY-MM-DD`,
+      bump, tag — §14 ceremony)
 - [ ] ADRs filed for every decision locked along the way
 
-## Decisions to lock (mirrors AGENTS.md §16 — which group blocks on them)
+## Decisions (mirrors AGENTS.md §16 — locked unless noted)
 
-| # | Decision | Proposed default | Needed by |
+| # | Decision | Default | Needed by / status |
 |---|---|---|---|
-| 3 | Status set + transition graph | §7 table | G3 |
-| 5 | API-key scopes | `read` / `write` | G2 |
-| 2 | HTTP framework | axum | G4 |
+| 3 | Status set + transition graph | §7 table | G3 — locked (ADR-0003) |
+| 5 | API-key scopes | `read` / `write` | G2 — locked (ADR-0005) |
+| 2 | HTTP framework | axum | G4 — locked (axum 0.8) |
 | 6 | OpenAPI utoipa vs manual; 3.1 vs 3.2 | utoipa 5 / 3.1 | G4 — locked (ADR-0009) |
-| 7 | Parquet write / compaction | atomic whole-file rewrite | G3 |
-| 8 | Rate limit | token bucket 50 rps / burst 100 | G4 |
-| 12 | Observability | tracing → stdout | G5 |
-| 13 | E2E test layer | include | G5 |
-| 1 | License | MIT | G6 |
-| 9 | Coverage thresholds | 90/80/70/80 | G6 |
-| 10 | CI provider | GitHub Actions | G6 |
-| 11 | Docker image | — | G6 |
-| 14 | Changelog ceremony | §14 process | G6 |
+| 7 | Parquet write / compaction | atomic whole-file rewrite | G3 — locked (ADR-0007) |
+| 8 | Rate limit | token bucket 50 rps / burst 100 | G4 — locked (2026-12-06) |
+| 12 | Observability | tracing → stdout | G5 — locked (2026-12-06) |
+| 13 | E2E test layer | include | G5 — locked (2026-12-06) |
+| 1 | License | AGPL-3.0-or-later | G3 — locked (ADR-0008) |
+| 9 | Coverage thresholds | 90 / 80 / 70 / 80 | G6 — locked (2026-12-06) |
+| 10 | CI provider | GitHub Actions | G6 — locked (2026-12-06) |
+| 11 | Docker image | — | deferred — not in v1 |
+| 14 | Changelog ceremony | §14 process | G6 — locked (2026-12-06) |
+| 20 | Error `status` member | JSON number | ADR-0010 — locked |
+| 21 | Standards profile | JSON:API 1.1 + current practice | ADR-0011 — locked |
+| 22 | PostgreSQL backend in v1 | out of scope (stub stays) | locked (2026-12-06) |
+| 23 | Changelog layout | versioned dated sections under `## Pre-release` | ADR-0012 — locked |

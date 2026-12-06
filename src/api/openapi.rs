@@ -12,7 +12,7 @@ use utoipa::OpenApi;
 #[openapi(
     info(
         title = "Planner API",
-        version = "0.1.0",
+        version = env!("CARGO_PKG_VERSION"),
         description = "Planned-task HTTP API (JSON:API 1.1 + OpenAPI 3.1)."
     ),
     tags(
@@ -39,6 +39,6 @@ mod tests {
     #[test]
     fn openapi_doc_builds() {
         let doc = openapi();
-        assert_eq!(doc.info.version, "0.1.0");
+        assert_eq!(doc.info.version, env!("CARGO_PKG_VERSION"));
     }
 }

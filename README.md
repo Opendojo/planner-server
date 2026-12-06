@@ -3,20 +3,10 @@
 **planner-server** is a secure, standards-first HTTP API server that stores
 **planned tasks** and exposes them to a separate front-end application.
 
-> **Status: G4 nearly complete** (G1–G3 done; G4 core done). The project
-> documentation, the package scaffold, the pure domain core (task model,
-> status vocabulary, transitions, validation, UUIDv7 IDs, RFC 3339 times),
-> the configuration / API-key layer, the storage layer (DuckDB + Parquet
-> default backend, PostgreSQL stub), and the API layer (axum router, Bearer
-> auth with per-method scopes, rate limiting, JSON:API envelope, OpenAPI 3.1,
-> task CRUD wired to the store with ETag / `If-Match` and `409` on illegal
-> transitions) are implemented and tested (138 tests; the OpenAPI paths /
-> schemas follow-up is the only open G4 item; G5 hardening is next).
-> Everything is built
-> **test-first**, following the structure and binding rules in
-> [AGENTS.md](AGENTS.md); the build plan lives in [TASKS.md](TASKS.md).
-> Sections marked `TODO` are the remaining decisions for the maintainer to
-> fill in.
+> **Implementation status:** see [TASKS.md](TASKS.md) — the single source of
+> truth for what is done, what remains, and the per-step checkboxes. This
+> README describes the project, its API, deployment and operation.
+> Development follows the binding rules in [AGENTS.md](AGENTS.md).
 
 - **No front-end** — a separate project consumes this API.
 - **Storage** — a single Apache Parquet file queried through DuckDB
@@ -94,21 +84,27 @@ The same list, plus the binding rules for implementation, is in
 | HTTP semantics | [RFC 9110] | methods, status codes, `ETag`/`If-Match` preconditions, `Retry-After` |
 | HTTP/1.1 | [RFC 9112] | transport (HTTP/2 per RFC 9113 where negotiated) |
 | TLS 1.3 | [RFC 8446] | mandatory transport encryption |
-| JSON:API | [JSON:API v1.1] | resource envelope (`data`/`attributes`/`links`), error objects, page pagination; media type `application/vnd.api+json` |
-| OpenAPI | [OpenAPI 3.1] | machine-readable public contract, maintained in `openapi/` |
-| Problem Details | [RFC 9457] | error model: `type` URI, `title`, `status`, `detail`, `instance` |
+| JSON:API | [JSON:API v1.1] | resource envelope (`data`/`attributes`/`links`), error objects, page pagination; media type `application/vnd.api+json`; strict unknown-field rejection |
+| OpenAPI | [OpenAPI 3.1] | machine-readable public contract, generated from code into `openapi/planner.openapi.yaml` (ADR-0009) |
+| Problem Details | [RFC 9457] | error members inside the JSON:API `errors` object: `type` URI, `title`, numeric `status` (ADR-0010), `detail`, `instance` |
 | UUIDs | [RFC 9562] (obsoletes RFC 4122), version 7 | time-ordered task identifiers |
 | Date/Time | [RFC 3339] | all timestamps (UTC, `Z` suffix) |
 | iCalendar — `VTODO` | [RFC 5545] §3.8.1.11, as redefined by [RFC 10051] §11.2 | the task **status** vocabulary |
 | Task Extensions to iCalendar | [RFC 10051] (Oct 2026) | `SUBSTATE`, `REASON`, `ESTIMATED-DURATION`, task status lifecycle |
 | OAuth 2.0 / Bearer tokens | [RFC 6749] / [RFC 6750] | API-key authentication |
 | OAuth 2.0 security BCP | [RFC 8725] | key storage / handling rules |
-| JSON Patch | [RFC 6902] | partial updates (`application/json-patch+json`) |
-| JSON Merge Patch | [RFC 7386] | partial updates (alternative media type) |
-| Sunset | [RFC 8594] | API version deprecation |
+| JSON Patch | [RFC 6902] | reference only — not accepted in v1; `PATCH` takes the JSON:API envelope (ADR-0011) |
+| JSON Merge Patch | [RFC 7386] | reference only — not accepted in v1 (ADR-0011) |
+| Sunset | [RFC 8594] | emitted only when a version is actually deprecated; none in v1 (ADR-0011) |
 | Apache Parquet | [Parquet spec] | on-disk storage format |
 | SQL | ISO/IEC 9075 | PostgreSQL-compatible access layer |
-| Changelog | Keep a Changelog 1.1.0 + SemVer 2.0.0 | `CHANGELOG.md` format; versioning must match `Cargo.toml` |
+| Changelog | ADR-0012 + SemVer 2.0.0 | `CHANGELOG.md`: versioned dated sections under `## Pre-release` (`0.0.x` pre-release; released version matches `Cargo.toml`) |
+
+**Standards profile (ADR-0011):** JSON:API 1.1 is the binding wire contract,
+with RFC 9457 problem-detail members inside its `errors` object and a
+numeric `status` (ADR-0010). Rows marked "reference only" describe standards
+we track but do not implement in v1; the generated OpenAPI document, not the
+prose table, is the machine-readable contract.
 
 [JSON:API v1.1]: https://jsonapi.org/format/
 [OpenAPI 3.1]: https://spec.openapis.org/oas/v3.1.html (3.1.0, 2024-03)
@@ -133,7 +129,7 @@ The same list, plus the binding rules for implementation, is in
 | `id` | UUIDv7 string | server | RFC 9562 | generated server-side, time-ordered |
 | `title` | string, 1–200 chars | ✅ | `VTODO SUMMARY` | not blank |
 | `description` | string ≤ 20 000 chars | — | `VTODO DESCRIPTION` | plain text |
-| `assignee` | string | — | `VTODO ORGANIZER` / `ATTENDEE` | free-form name; TODO: reference model when accounts land |
+| `assignee` | string | — | `VTODO ORGANIZER` / `ATTENDEE` | free-form name; reference model: open decision §16#4 |
 | `status` | enum, see below | ✅ (default `PENDING`) | RFC 5545 / 10051 `STATUS` | controlled vocabulary |
 | `substate` | `OK` \| `ERROR` \| `SUSPENDED` | — (default `OK`) | RFC 10051 `SUBSTATE` | qualifier, e.g. blocked / suspended mid-work |
 | `reason` | URI or string | — | RFC 10051 `REASON` | expected when substate is `ERROR` / `SUSPENDED` |
@@ -167,7 +163,7 @@ canonical uppercase form.
 > registered in the OpenAPI document and in AGENTS.md §7 before use, and
 > MUST NOT collide with IANA-registered values.
 
-**Transition graph (proposed — TODO: confirm the final graph):**
+**Transition graph (confirmed — ADR-0003, AGENTS.md §16#3):**
 
 ```
 PENDING → NEEDS-ACTION → IN-PROCESS → COMPLETED → CHECKED → ACTED (terminal)
@@ -183,9 +179,10 @@ set `completed_at`; any transition MAY carry a `reason` (RFC 10051);
 ## API overview
 
 The API is versioned under **`/api/v1`**. The machine-readable contract is
-`openapi/planner.openapi.yaml` (OpenAPI 3.1), also served at
-`GET /api/v1/openapi.json`; it is the **source of truth** — the table below
-is a human preview.
+generated from the code into `openapi/planner.openapi.yaml` (OpenAPI 3.1,
+[ADR-0009](docs/adr/0009-openapi-3-1-via-utoipa-5.md)) and served at
+`GET /api/v1/openapi.json`; CI fails on drift. The table below is a human
+preview.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
@@ -249,15 +246,18 @@ Content-Type: application/vnd.api+json
 
 **Errors** are JSON:API error objects whose members follow RFC 9457
 (problem details): `type` is a URI, `title` a short human sentence,
-`detail` the specifics, `status` the HTTP status as a string.
+`detail` the specifics, `status` the HTTP status as a **number**
+([ADR-0010](docs/adr/0010-numeric-error-status.md)), and `instance` the
+request URI.
 
 ```json
 { "errors": [ {
-  "type": "https://planner.example.com/errors/etag-mismatch",
-  "status": "412",
+  "type": "https://planner.example/errors/precondition-failed",
+  "status": 412,
   "code": "conflict/etag-mismatch",
-  "title": "ETag mismatch",
-  "detail": "If-Match does not match the current resource version. Re-fetch and retry."
+  "title": "Precondition Failed",
+  "detail": "Version mismatch (If-Match)",
+  "instance": "/api/v1/tasks/0198f3c2-e7a1-7d3c-9f2a-1b2c3d4e5f60"
 } ] }
 ```
 
@@ -279,7 +279,7 @@ Default backend: **DuckDB** (embedded, in-process) over a single
 **Apache Parquet** file:
 
 - File: `$PLANNER_DATA_DIR/tasks.parquet` (default `./data/`)
-- `data/` is git-ignored; a backup is a plain file copy (runbook: TODO)
+- `data/` is git-ignored; a backup is a plain file copy
 
 All backends implement one async `TaskStore` trait (`store` module), so
 switching storage is a **configuration change, not a code change** — one
@@ -288,7 +288,7 @@ switching storage is a **configuration change, not a code change** — one
 ```
 PLANNER_DSN=duckdb:tasks.parquet                          # default
 PLANNER_DSN=duckdb:/var/lib/planner/tasks.parquet         # absolute path
-PLANNER_DSN=postgres://user:pass@host:5432/planner        # --features postgres (stub until G6)
+PLANNER_DSN=postgres://user:pass@host:5432/planner        # --features postgres; stub (status: TASKS.md)
 ```
 
 Relative paths resolve against `PLANNER_DATA_DIR`; in-memory `duckdb:` is
@@ -298,7 +298,7 @@ with a clean error.
 
 Writes are **atomic** (ADR-0007): the whole dataset lives in memory and is
 persisted as `tasks.parquet.tmp` + an atomic rename — a reader never sees a
-partially written file, and a backup is a plain file copy (runbook: TODO).
+partially written file, and a backup is a plain file copy.
 
 The column layout is deliberately SQL-compatible so the two backends stay in
 lockstep (single source of truth: `src/store/schema.rs`). All string
@@ -419,8 +419,8 @@ Threat model: a team-internal service reachable on a network.
   rejected (`deny_unknown_fields`).
 - **Concurrency** — every write requires a matching `If-Match` (ETag,
   RFC 9110); a `version` column guards storage-level races.
-- **Rate limiting** — per-key token bucket (proposal: 50 rps, burst 100 —
-  TODO); `429` + `Retry-After` on excess.
+- **Rate limiting** — per-key token bucket, 50 rps / burst 100 (locked,
+  AGENTS.md §16#8); `429` + `Retry-After` on excess.
 - **Error hygiene** — error bodies expose no stack traces, file paths, or
   SQL (see the error mapping in [AGENTS.md §11](AGENTS.md#11-security-rules)).
 - **Secrets** — configuration via environment variables or a `0600` key
@@ -437,7 +437,7 @@ Threat model: a team-internal service reachable on a network.
 | Risk | Control |
 |---|---|
 | API1 broken authentication | API keys, hashed storage, scopes, TLS |
-| API2 broken object authorization | single-tenant per key (TODO: multi-tenant model) |
+| API2 broken object authorization | single-tenant per key (multi-tenant model: open) |
 | API3 broken resource consumption | per-key rate limiting |
 | API5 improper asset exposure | strict serializers — only declared fields |
 | API8 security misconfiguration | TLS required, secure headers, unknown fields rejected |
@@ -542,6 +542,6 @@ This project is licensed under the **GNU Affero General Public License v3**
 
 - [AGENTS.md](AGENTS.md) — binding rules for AI coding agents (and humans)
 - [TASKS.md](TASKS.md) — the build plan (groups, dependencies, checkpoints)
-- `CHANGELOG.md` — notable changes (Keep a Changelog 1.1.0)
+- `CHANGELOG.md` — notable changes (versioned dated sections, ADR-0012)
 - `docs/adr/` — architecture decision records
-- `openapi/` — API contract (source of truth for the API surface)
+- `openapi/` — generated, drift-checked API contract artifact (ADR-0009)

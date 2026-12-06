@@ -119,9 +119,9 @@ standard, one fix), and make sure:
       `cargo doc` all pass locally
 - [ ] the PR description says: **what** changed, **why**, which issue /
       TASKS item it closes, and which tests pin it
-- [ ] `CHANGELOG.md` `[Unreleased]` is updated — or the PR says
-      "no changelog entry (reason)" (pure refactors / test-only /
-      doc-internal)
+- [ ] `CHANGELOG.md` `## Pre-release` has a versioned dated section
+      (`### [x.y.z] YYYY-MM-DD …`) — or the PR says "no changelog entry
+      (reason)" (pure refactors / test-only / doc-internal)
 - [ ] if a standard, contract, or architecture decision changed: the ADR is
       in `docs/adr/` **and** AGENTS.md + README are updated in the same PR
 - [ ] if the API surface changed: `openapi/` is regenerated (no drift)
