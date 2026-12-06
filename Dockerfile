@@ -35,8 +35,10 @@ USER planner
 WORKDIR /var/lib/planner
 
 # Env-driven configuration; override with --env-file / -e.
-ENV PLANNER_ENV=production \
-    PLANNER_ADDR=0.0.0.0:8080 \
+# Default to dev so a plaintext container can be published with -p. Production
+# must be opted into with TLS (direct) or a loopback proxy in the same network
+# namespace; see README "Docker".
+ENV PLANNER_ADDR=0.0.0.0:8080 \
     PLANNER_EXPOSURE=proxy \
     PLANNER_DATA_DIR=/var/lib/planner \
     PLANNER_KEYS_FILE=/var/lib/planner/keys.json \

@@ -142,3 +142,6 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # OCI-format images drop the Dockerfile HEALTHCHECK; keep Docker
+          # media types so Podman/Docker both retain it.
+          provenance: false

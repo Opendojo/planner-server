@@ -121,10 +121,13 @@ Run the service behind your TLS reverse proxy:
 ```bash
 docker run -d --name planner -p 8080:8080 \
   -v planner-data:/var/lib/planner \
-  -e PLANNER_ENV=production \
-  -e PLANNER_EXPOSURE=proxy \
   ghcr.io/opendojo/planner-server:latest
 ```
+
+The image defaults to `PLANNER_ENV=dev` so a plaintext container can be
+published with `-p`. For a production proxy hop, either share the proxy's
+network namespace and set `PLANNER_ENV=production` with
+`PLANNER_ADDR=127.0.0.1:8080`, or use `direct` TLS as below.
 
 For `direct` exposure, mount the certificate pair and override the address:
 
@@ -132,6 +135,7 @@ For `direct` exposure, mount the certificate pair and override the address:
 docker run -d --name planner -p 8443:8443 \
   -v planner-data:/var/lib/planner \
   -v /etc/planner/certs:/etc/planner/certs:ro \
+  -e PLANNER_ENV=production \
   -e PLANNER_EXPOSURE=direct \
   -e PLANNER_ADDR=0.0.0.0:8443 \
   -e PLANNER_TLS_CERT=/etc/planner/certs/cert.pem \
@@ -143,6 +147,42 @@ The image has a built-in `HEALTHCHECK` on `/readyz`. The named volume holds
 `tasks.parquet`, `audit.jsonl` and `keys.json` — back up the volume as
 described under [Storage and backup](#storage-and-backup). To build locally
 instead of pulling: `docker build -t planner-server .`.
+
+### Podman
+
+The same image works with Podman. Pull the published image as usual:
+
+```bash
+podman pull ghcr.io/opendojo/planner-server:latest
+```
+
+When **building locally**, use Docker format so the `HEALTHCHECK` is kept —
+Podman's default OCI format drops it:
+
+```bash
+podman build --format docker -t planner-server .
+podman image inspect --format '{{json .}}' planner-server | grep -i healthcheck
+```
+
+For rootless containers, add `:U` to mounted volumes so Podman chowns them to
+the container user; add `:Z` as well on SELinux systems (Fedora/RHEL):
+
+```bash
+podman volume create planner-data
+podman run --rm -v planner-data:/var/lib/planner:U,Z \
+  ghcr.io/opendojo/planner-server:latest \
+  keys generate --name=ci > ci.key
+
+podman run -d --name planner -p 8080:8080 \
+  -v planner-data:/var/lib/planner:U,Z \
+  ghcr.io/opendojo/planner-server:latest
+
+podman healthcheck run planner
+```
+
+The container runs as a non-root user and stops gracefully on SIGTERM. For a
+systemd service, use `podman generate systemd --new --name planner` after
+creating the container.
 
 ## Configuration
 
