@@ -60,16 +60,19 @@ checked field rather than `_id`.
 
 ### Step 2 — G5a: composition root
 
-- [ ] Remove `TaskApiState::new()` / `Default` and the `router()` convenience:
-      the library default hides an `expect` (AGENTS.md §5) and a shared temp
+- [x] Removed `TaskApiState::new()` / `Default` and the `router()` convenience:
+      the library default hid an `expect` (AGENTS.md §5) and a shared temp
       path.
-- [ ] Keep `TaskApiState::with_backend(keys, limiter, store)` as the only
-      constructor. `main` builds the store from `cfg.dsn`, loads
-      `cfg.keys_file`, and creates the limiter from `cfg.rate_limit`.
-- [ ] Unit / router tests build their own tempdir store; integration tests
-      already do this (`tests/api.rs::Api::new`).
-- [ ] Wire `readiness` to `store.ping()` (`503` on failure); serve plaintext
-      on loopback for dev/test.
+- [x] `TaskApiState::with_backend(keys, limiter, store)` is the only
+      constructor. `main` builds the store from `cfg.dsn` (relative DuckDB
+      paths resolve against the data dir), loads `cfg.keys_file`, and creates
+      the limiter from `cfg.rate_limit`.
+- [x] Unit / router tests build their own tempdir store; integration tests
+      use `tests/api.rs::test_router`.
+- [x] `readiness` calls `store.ping()` (`503` when it fails); `main` serves
+      plaintext on the configured loopback address via `axum::serve`. With
+      TLS configured it fails fast until G5b. Smoke-tested with `cargo run`
+      (`/healthz`, `/readyz`, authenticated `/api/v1/tasks` → 200).
 - ⏸ checkpoint before G5b.
 
 ### Step 3 — G5b: transport + lifecycle

@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use crate::api::rate_limit::RateLimiter;
 use crate::config::keys::KeysFile;
-use crate::store::duckdb::DuckDbStore;
 use crate::store::dyn_store::DynTaskStore;
 
 /// Per-request state for the task API routes (G4).
@@ -37,25 +36,11 @@ impl std::fmt::Debug for TaskApiState {
 }
 
 impl TaskApiState {
-    /// The composition default: no keys yet, the default token bucket and an
-    /// in-memory task store over a scratch snapshot — for tests and local runs
-    /// that do not configure a real backend yet.
-    pub fn new() -> Self {
-        let store = Arc::new(
-            DuckDbStore::new(&std::env::temp_dir().join("planner-server/api/tasks.parquet"))
-                .expect("the default task store must open"),
-        );
-        Self {
-            keys: KeysFile::new_empty(),
-            limiter: RateLimiter::new(50.0, 100.0),
-            store,
-        }
-    }
-
     /// Build the state from an explicit key store, token bucket and backend —
     /// the composition root in `main` fills these from the configuration
     /// (AGENTS.md §6: backends are selected at composition time, never in the
-    /// `api` module).
+    /// `api` module). There is deliberately no implicit default: every test
+    /// and every runtime builds its own dependencies.
     pub fn with_backend(
         keys: KeysFile,
         limiter: RateLimiter,
@@ -66,11 +51,5 @@ impl TaskApiState {
             limiter,
             store,
         }
-    }
-}
-
-impl Default for TaskApiState {
-    fn default() -> Self {
-        Self::new()
     }
 }

@@ -14,12 +14,20 @@
 //! scope vocabulary, config validation) live in the library.
 
 use std::fs;
+use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use planner_server::api::rate_limit::RateLimiter;
+use planner_server::api::router::router_with_state;
+use planner_server::api::state::TaskApiState;
 use planner_server::config::{
-    ConfigError, Exposure, KeysFile, TlsConfig, keys_file_path, parse_scope, planner_config,
+    ConfigError, Dsn, Exposure, KeysFile, PlannerConfig, TlsConfig, keys_file_path, parse_scope,
+    planner_config,
 };
+use planner_server::store::duckdb::DuckDbStore;
+use planner_server::store::dyn_store::DynTaskStore;
 
 /// A parsed command line.
 #[derive(Debug)]
@@ -262,7 +270,63 @@ fn run_openapi() -> Result<(), String> {
     Ok(())
 }
 
-fn main() {
+/// Resolve the configured DSN to a Parquet path. Relative `duckdb:` paths
+/// resolve against the data directory; a Postgres DSN is a stub in v1 and is
+/// refused here before any credentials are logged.
+fn parquet_path(dsn: &Dsn, data_dir: &Path) -> Result<PathBuf, String> {
+    match dsn {
+        Dsn::DuckDb { path } if path.is_absolute() => Ok(path.clone()),
+        Dsn::DuckDb { path } => Ok(data_dir.join(path)),
+        Dsn::Postgres { .. } => {
+            Err("the postgres backend is a stub; set PLANNER_DSN=duckdb:… for v1".to_string())
+        }
+    }
+}
+
+/// Build the object-safe storage backend selected by the DSN.
+fn build_store(cfg: &PlannerConfig) -> Result<Arc<dyn DynTaskStore>, String> {
+    let path = parquet_path(&cfg.dsn, &cfg.data_dir)?;
+    let store = DuckDbStore::new(&path)
+        .map_err(|err| format!("cannot open store {}: {err}", path.display()))?;
+    Ok(Arc::new(store))
+}
+
+/// Compose the API state from validated configuration (AGENTS.md §6).
+fn build_state(cfg: &PlannerConfig) -> Result<TaskApiState, String> {
+    let keys = load_keys(&cfg.keys_file).map_err(|err| err.to_string())?;
+    let limiter = RateLimiter::new(cfg.rate_limit.rps as f64, cfg.rate_limit.burst as f64);
+    Ok(TaskApiState::with_backend(keys, limiter, build_store(cfg)?))
+}
+
+/// Serve the API over plaintext HTTP. TLS termination lands in the next
+/// hardening step; with TLS configured we refuse to start rather than expose
+/// a plaintext listener.
+async fn run_serve(cfg: PlannerConfig) -> Result<(), String> {
+    if !matches!(cfg.tls, TlsConfig::Plaintext) {
+        return Err(
+            "TLS termination is not wired yet; remove PLANNER_TLS_CERT/KEY or use dev mode"
+                .to_string(),
+        );
+    }
+    let addr: SocketAddr = cfg
+        .addr
+        .parse()
+        .map_err(|err| format!("invalid listen address {:?}: {err}", cfg.addr))?;
+    let app = router_with_state(build_state(&cfg)?);
+    let listener = tokio::net::TcpListener::bind(addr)
+        .await
+        .map_err(|err| format!("cannot bind {addr}: {err}"))?;
+    println!(
+        "planner-server {} listening on http://{addr} (plaintext; dev/test only)",
+        env!("CARGO_PKG_VERSION")
+    );
+    axum::serve(listener, app)
+        .await
+        .map_err(|err| format!("server error: {err}"))
+}
+
+#[tokio::main]
+async fn main() {
     let cli = match parse_args(std::env::args().skip(1)) {
         Ok(cli) => cli,
         Err(err) => {
@@ -280,21 +344,19 @@ fn main() {
                     std::process::exit(1);
                 }
             };
-            let tls = match &cfg.tls {
-                TlsConfig::Plaintext => "plaintext",
-                TlsConfig::Certs { .. } => "TLS",
-            };
             let exposure = match cfg.exposure {
                 Exposure::Proxy => "proxy",
                 Exposure::Direct => "direct",
             };
-            // G5: build storage / auth / router from `cfg` and serve.
-            println!(
-                "planner-server {} — configured: listen {} ({tls}, exposure={exposure}), store {:?}; HTTP wiring lands in G5 (see TASKS.md)",
+            eprintln!(
+                "planner-server {} — exposure={exposure}, store {:?}",
                 env!("CARGO_PKG_VERSION"),
-                cfg.addr,
                 cfg.dsn
             );
+            if let Err(err) = run_serve(cfg).await {
+                eprintln!("error: {err}");
+                std::process::exit(1);
+            }
         }
         Cli::OpenApi => {
             if let Err(err) = run_openapi() {
@@ -323,6 +385,26 @@ mod tests {
 
     fn key_path(dir: &std::path::Path) -> std::path::PathBuf {
         dir.join("config").join("keys.json")
+    }
+
+    #[test]
+    fn parquet_path_resolves_relative_dsn_against_the_data_dir() {
+        let dsn = Dsn::DuckDb {
+            path: std::path::PathBuf::from("tasks.parquet"),
+        };
+        let data_dir = std::path::PathBuf::from("/var/lib/planner");
+        assert_eq!(
+            parquet_path(&dsn, &data_dir).unwrap(),
+            data_dir.join("tasks.parquet")
+        );
+
+        let absolute = Dsn::DuckDb {
+            path: std::path::PathBuf::from("/tmp/tasks.parquet"),
+        };
+        assert_eq!(
+            parquet_path(&absolute, &data_dir).unwrap(),
+            std::path::PathBuf::from("/tmp/tasks.parquet")
+        );
     }
 
     #[test]

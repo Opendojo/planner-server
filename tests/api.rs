@@ -13,16 +13,32 @@ use axum::body::to_bytes;
 use axum::http::Request;
 use axum::http::StatusCode;
 use planner_server::api::rate_limit::RateLimiter;
-use planner_server::api::router::{HEALTHZ_PATH, READYZ_PATH, router, router_with_state};
+use planner_server::api::router::{HEALTHZ_PATH, READYZ_PATH, router_with_state};
 use planner_server::api::state::TaskApiState;
 use planner_server::config::keys::{KeysFile, Scope};
+use planner_server::domain::{Task, TaskDraft, TaskId, TaskPatch};
+use planner_server::store::backend::{TaskPage, TaskQuery, TaskStore};
 use planner_server::store::duckdb::DuckDbStore;
+use planner_server::store::error::StoreError;
 use serde_json::Value;
 use tower::ServiceExt;
 
+/// A router with explicit dependencies — no implicit library default.
+fn test_router() -> (Router, tempfile::TempDir) {
+    let temp = tempfile::tempdir().unwrap();
+    let state = TaskApiState::with_backend(
+        KeysFile::new_empty(),
+        RateLimiter::new(50.0, 100.0),
+        Arc::new(DuckDbStore::new(&temp.path().join("tasks.parquet")).unwrap()),
+    );
+    (router_with_state(state), temp)
+}
+
 #[tokio::test]
 async fn healthz_returns_ok_json_body() {
-    let response = router()
+    let (app, _temp) = test_router();
+    let response = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(HEALTHZ_PATH)
@@ -46,7 +62,9 @@ async fn healthz_returns_ok_json_body() {
 
 #[tokio::test]
 async fn readyz_returns_ready_json_body() {
-    let response = router()
+    let (app, _temp) = test_router();
+    let response = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri(READYZ_PATH)
@@ -70,7 +88,9 @@ async fn readyz_returns_ready_json_body() {
 
 #[tokio::test]
 async fn task_and_openapi_routes_answer_auth_and_doc() {
-    let response = router()
+    let (app, _temp) = test_router();
+    let response = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri("/api/v1/tasks")
@@ -84,7 +104,9 @@ async fn task_and_openapi_routes_answer_auth_and_doc() {
     // Task CRUD routes sit behind Bearer auth → unauthenticated → 401.
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 
-    let response = router()
+    let (app, _temp) = test_router();
+    let response = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri("/api/v1/tasks/0198f3c2-7a1b-7def-8e5a-2b6f3c9d1e2f")
@@ -98,7 +120,9 @@ async fn task_and_openapi_routes_answer_auth_and_doc() {
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 
     // The OpenAPI document route serves the generated doc → 200.
-    let response = router()
+    let (app, _temp) = test_router();
+    let response = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri("/api/v1/openapi.json")
@@ -114,7 +138,9 @@ async fn task_and_openapi_routes_answer_auth_and_doc() {
 
 #[tokio::test]
 async fn task_list_requires_bearer_key() {
-    let response = router()
+    let (app, _temp) = test_router();
+    let response = app
+        .clone()
         .oneshot(
             Request::builder()
                 .uri("/api/v1/tasks")
@@ -770,4 +796,69 @@ async fn errors_carry_numeric_status_and_instance() {
     assert!(value["errors"][0]["status"].is_number());
     assert_eq!(value["errors"][0]["status"], 400);
     assert_eq!(value["errors"][0]["instance"], path);
+}
+
+/// A backend whose `ping` always fails — readiness must report it.
+struct FailingStore;
+
+impl TaskStore for FailingStore {
+    async fn create(&self, _draft: &TaskDraft) -> Result<Task, StoreError> {
+        Err(StoreError::Driver {
+            detail: "unavailable".into(),
+        })
+    }
+    async fn get(&self, _id: &TaskId) -> Result<Option<Task>, StoreError> {
+        Err(StoreError::Driver {
+            detail: "unavailable".into(),
+        })
+    }
+    async fn list(&self, _query: &TaskQuery) -> Result<TaskPage, StoreError> {
+        Err(StoreError::Driver {
+            detail: "unavailable".into(),
+        })
+    }
+    async fn update(
+        &self,
+        _id: &TaskId,
+        _expected_version: u64,
+        _patch: &TaskPatch,
+    ) -> Result<Task, StoreError> {
+        Err(StoreError::Driver {
+            detail: "unavailable".into(),
+        })
+    }
+    async fn delete(&self, _id: &TaskId, _expected_version: u64) -> Result<(), StoreError> {
+        Err(StoreError::Driver {
+            detail: "unavailable".into(),
+        })
+    }
+    async fn ping(&self) -> Result<(), StoreError> {
+        Err(StoreError::Driver {
+            detail: "unavailable".into(),
+        })
+    }
+}
+planner_server::impl_dyn_task_store!(FailingStore);
+
+/// G5a: readiness checks the storage backend, not just the process.
+#[tokio::test]
+async fn readiness_fails_when_the_store_is_unavailable() {
+    let state = TaskApiState::with_backend(
+        KeysFile::new_empty(),
+        RateLimiter::new(50.0, 100.0),
+        Arc::new(FailingStore),
+    );
+    let response = router_with_state(state)
+        .oneshot(
+            Request::builder()
+                .uri(READYZ_PATH)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["status"], "not ready");
 }

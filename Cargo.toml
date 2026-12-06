@@ -1,6 +1,6 @@
 [package]
 name = "planner-server"
-version = "0.0.11"
+version = "0.0.12"
 edition = "2024"
 rust-version = "1.99"
 description = "Standards-first HTTP API server for planned tasks (JSON:API 1.1, DuckDB + Parquet default storage)"
@@ -28,7 +28,7 @@ chrono = { version = "0.4", features = ["serde"] }
 sha2 = "0.10"
 constant_time_eq = "0.3"
 duckdb = "^1.20001"
-tokio = { version = "^1.53", default-features = false, features = ["rt", "sync"] }
+tokio = { version = "^1.53", default-features = false, features = ["rt", "sync", "net", "rt-multi-thread", "macros"] }
 axum = { version = "0.8", features = ["json"] }
 # OpenAPI 3.1 source of truth (ADR-0009): utoipa 5 generates the contract from
 # the axum handlers, served at `GET /api/v1/openapi.json`.

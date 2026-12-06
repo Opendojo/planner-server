@@ -21,24 +21,19 @@ pub const READYZ_PATH: &str = "/readyz";
 pub const API_V1_PREFIX: &str = "/api/v1";
 
 /// Build the axum [`Router`] serving the health probes and the
-/// `/api/v1/*` task routes behind Bearer authentication and rate limiting.
-pub fn router() -> Router {
-    router_with_state(TaskApiState::new())
-}
-
-/// Build the axum [`Router`] serving the health probes and the
 /// `/api/v1/*` task routes behind the given task API state.
 pub fn router_with_state(state: TaskApiState) -> Router {
-    Router::new()
+    Router::<TaskApiState>::new()
         .route(HEALTHZ_PATH, axum::routing::get(liveness))
         .route(READYZ_PATH, axum::routing::get(readiness))
-        .nest(API_V1_PREFIX, task_routes(state))
+        .nest(API_V1_PREFIX, task_routes(state.clone()))
+        .with_state(state)
 }
 
 /// The `/api/v1` task route group: task CRUD, the OpenAPI document route,
 /// Bearer auth and rate limiting.
-fn task_routes(state: TaskApiState) -> Router {
-    let app = Router::<TaskApiState>::new()
+fn task_routes(state: TaskApiState) -> Router<TaskApiState> {
+    Router::<TaskApiState>::new()
         .route("/tasks", axum::routing::get(list_task).post(create_task))
         .route(
             "/tasks/{id}",
@@ -57,20 +52,36 @@ fn task_routes(state: TaskApiState) -> Router {
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             rate_limit,
-        ));
-    app.with_state(state)
+        ))
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use tower::ServiceExt;
 
+    use crate::api::rate_limit::RateLimiter;
+    use crate::config::keys::KeysFile;
+    use crate::store::duckdb::DuckDbStore;
+
+    /// Tests build their own state — there is no implicit library default
+    /// (AGENTS.md §5/§6).
+    fn test_state(temp: &std::path::Path) -> TaskApiState {
+        TaskApiState::with_backend(
+            KeysFile::new_empty(),
+            RateLimiter::new(50.0, 100.0),
+            Arc::new(DuckDbStore::new(&temp.join("tasks.parquet")).unwrap()),
+        )
+    }
+
     #[tokio::test]
     async fn healthz_returns_ok() {
-        let response = router()
+        let temp = tempfile::tempdir().unwrap();
+        let response = router_with_state(test_state(temp.path()))
             .oneshot(
                 Request::builder()
                     .uri("/healthz")
@@ -84,7 +95,8 @@ mod tests {
 
     #[tokio::test]
     async fn readyz_returns_ready() {
-        let response = router()
+        let temp = tempfile::tempdir().unwrap();
+        let response = router_with_state(test_state(temp.path()))
             .oneshot(
                 Request::builder()
                     .uri("/readyz")
@@ -98,7 +110,11 @@ mod tests {
 
     #[tokio::test]
     async fn task_and_openapi_routes_answer_auth_and_doc() {
-        let response = router()
+        let temp = tempfile::tempdir().unwrap();
+        let app = router_with_state(test_state(temp.path()));
+
+        let response = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .uri("/api/v1/tasks")
@@ -112,7 +128,8 @@ mod tests {
         // Task CRUD routes sit behind Bearer auth → unauthenticated → 401.
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 
-        let response = router()
+        let response = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .uri("/api/v1/tasks/0198f3c2-7a1b-7def-8e5a-2b6f3c9d1e2f")
@@ -126,7 +143,7 @@ mod tests {
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 
         // The OpenAPI document route serves the generated doc → 200.
-        let response = router()
+        let response = app
             .oneshot(
                 Request::builder()
                     .uri("/api/v1/openapi.json")

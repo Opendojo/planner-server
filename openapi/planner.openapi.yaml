@@ -5,7 +5,7 @@ info:
   license:
     name: AGPL-3.0-or-later
     identifier: AGPL-3.0-or-later
-  version: 0.0.11
+  version: 0.0.12
 paths:
   /api/v1/openapi.json:
     get:
@@ -347,11 +347,13 @@ paths:
     get:
       tags:
       - health
-      summary: Readiness probe — the process is ready to serve task traffic.
+      summary: Readiness probe — storage is reachable and the process can serve traffic.
       operationId: readiness
       responses:
         '200':
-          description: Process is ready
+          description: Storage is reachable
+        '503':
+          description: Storage is unavailable
 components:
   schemas:
     Error:

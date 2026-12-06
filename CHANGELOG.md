@@ -14,6 +14,24 @@ lives under `## Pre-release`; releasing renames the top section to
 
 ## Pre-release
 
+### [0.0.12] 2026-12-06 - Compose the server from config and serve HTTP on loopback
+
+- `TaskApiState` now has a single explicit constructor; the implicit library
+  default (with its `expect` and shared temp path) and the `router()`
+  convenience are gone, so tests and runtime inject their own dependencies
+  (AGENTS.md §5/§6).
+- `main` composes the DuckDB store from `PLANNER_DSN` (relative paths resolve
+  under `PLANNER_DATA_DIR`), loads the key file, builds the rate limiter from
+  config, and serves the router with `axum::serve`. TLS cert configuration is
+  refused until the transport step lands, so a plaintext listener is never
+  started with TLS configured.
+- `GET /readyz` now calls `TaskStore::ping()` and answers `503` when storage
+  is unavailable; the OpenAPI document records that response.
+- `tokio` gains `net`, `rt-multi-thread` and `macros` features — the existing
+  async runtime already in the tree, extended to own the listener and the
+  `#[tokio::main]` entry point rather than adding a second runtime crate.
+- Package version: `0.0.12`; OpenAPI `info.version` follows automatically.
+
 ### [0.0.11] 2026-12-06 - Apply the JSON:API wire contract and publish a real OpenAPI document
 
 - Task payloads now use `application/vnd.api+json` on both sides of the wire:

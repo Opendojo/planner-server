@@ -1,10 +1,11 @@
 //! The `api` module — the HTTP layer (AGENTS.md §3): JSON:API resource
 //! envelopes, Bearer auth, rate limiting, error mapping, OpenAPI and the
-//! [`router`](router::router).
+//! [`router`](router::router_with_state).
 //!
-//! G4 state: the health probes and the task CRUD routes behind Bearer
-//! authentication and rate limiting, plus the utoipa-generated OpenAPI
-//! document served at `GET /api/v1/openapi.json`.
+//! The health probes and the task CRUD routes sit behind Bearer
+//! authentication and rate limiting; the utoipa-generated OpenAPI document
+//! is served at `GET /api/v1/openapi.json`. Dependencies are injected at
+//! composition time via [`state::TaskApiState`].
 
 pub mod auth;
 pub mod error;
