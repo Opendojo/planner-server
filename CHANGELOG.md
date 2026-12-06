@@ -31,6 +31,9 @@ lives under `## Pre-release`; releasing renames the top section to
   `webpki-roots` 1.0.12, pulled in transitively by rustls.
 - Fixed the coverage gate: export via `cargo llvm-cov report --lcov` after the
   `--no-report` run; the previously used `export` subcommand does not exist.
+- Added `script/ci-local.sh` as a one-command local mirror of the CI gates,
+  with `--cargo-only` for machines without the separately installed
+  audit/deny/coverage CLI tools.
 
 ## [0.1.0] - 2026-12-06
 

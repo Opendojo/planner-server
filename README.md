@@ -542,6 +542,12 @@ cargo doc --no-deps
 cargo run -- openapi    # regenerate openapi/ (CI fails on drift)
 ```
 
+To reproduce every CI gate before pushing, run `./script/ci-local.sh`. It
+requires `cargo-audit`, `cargo-deny` and `cargo-llvm-cov` on `PATH` (installed
+as CLI tools, **not** Cargo dependencies). Use `./script/ci-local.sh
+--cargo-only` to run just the cargo-driven gates when those tools aren't
+installed.
+
 ## Contributing
 
 1. Anything user-visible starts as an **issue**.

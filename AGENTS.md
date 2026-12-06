@@ -130,6 +130,7 @@ codebase outgrows that discipline, split into a crate workspace via ADR
 | Integrity snapshot (session hygiene) | `./script/files-checksum.sh` |
 | Dependency audit | `cargo audit && cargo deny check` |
 | Git diff (agent-safe) | `git --no-pager diff` (or keep `core.pager = cat`) |
+| Local CI mirror | `./script/ci-local.sh` (`--cargo-only` skips the three separately installed CLI gates) |
 
 **CI gates — ALL must pass before merge:** fmt check · clippy · tests ·
 `cargo doc` build · OpenAPI drift (regenerate + `git diff --exit-code`) ·
