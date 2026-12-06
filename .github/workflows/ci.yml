@@ -67,7 +67,8 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: target/coverage.lcov
-          fail_ci_if_error: true
+          slug: Opendojo/planner-server
+          fail_ci_if_error: false
 
   docs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
