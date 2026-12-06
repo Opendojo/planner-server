@@ -269,7 +269,8 @@ ceremony at `0.1.0` — see the finish plan.
       §14 ceremony)
 - [x] ADRs filed for every locked decision: 0013 axum, 0014 rate limits,
       0015 coverage, 0016 observability, 0017 e2e, 0018 release engineering,
-      0019 v1 backend scope; AGENTS.md §16 + this table now link them all.
+      0019 v1 backend scope, 0020 chrono advisory handling; AGENTS.md §16 +
+      this table now link them all.
 
 ## Decisions (mirrors AGENTS.md §16 — locked unless noted)
 
@@ -292,3 +293,4 @@ ceremony at `0.1.0` — see the finish plan.
 | 21 | Standards profile | JSON:API 1.1 + current practice | ADR-0011 — locked |
 | 22 | PostgreSQL backend in v1 | out of scope (stub stays) | ADR-0019 — out of scope |
 | 23 | Changelog layout | versioned dated sections under `## Pre-release` | ADR-0012 — locked |
+| 24 | chrono unmaintained notice | keep chrono for v1; documented ignore | ADR-0020 — locked |

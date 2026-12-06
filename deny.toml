@@ -3,7 +3,12 @@
 
 [advisories]
 version = 2
-ignore = []
+# RUSTSEC-2026-0543 is an informational "unmaintained" notice for chrono,
+# with no patched version. See ADR-0020 for the documented decision and
+# review trigger. RUSTSEC-2025-0134 was resolved by removing rustls-pemfile.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained (INFO, no patched version). v1 keeps chrono 0.4.45 behind the pure domain time seam; migrate to jiff/time only on a real vulnerability or a needed feature (ADR-0020)." },
+]
 
 [bans]
 multiple-versions = "warn"

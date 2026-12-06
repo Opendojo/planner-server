@@ -14,7 +14,6 @@
 //! scope vocabulary, config validation) live in the library.
 
 use std::fs;
-use std::io::BufReader;
 use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -23,7 +22,8 @@ use std::time::Duration;
 
 use axum::http::{HeaderValue, header};
 use axum::serve::Listener;
-use rustls::pki_types::CertificateDer;
+use rustls::pki_types::pem::PemObject;
+use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -336,19 +336,17 @@ fn load_tls_config(cfg: &PlannerConfig) -> Result<Option<rustls::ServerConfig>, 
         TlsConfig::Plaintext => return Ok(None),
         TlsConfig::Certs { cert, key } => (cert, key),
     };
-    let cert_file = fs::File::open(cert_path)
-        .map_err(|err| format!("cannot read certificate {}: {err}", cert_path.display()))?;
-    let certs = rustls_pemfile::certs(&mut BufReader::new(cert_file))
+    // `PemObject` comes from rustls-pki-types (already in the tree), replacing
+    // the unmaintained rustls-pemfile (RUSTSEC-2025-0134).
+    let certs = CertificateDer::pem_file_iter(cert_path)
+        .map_err(|err| format!("cannot read certificate {}: {err}", cert_path.display()))?
         .collect::<Result<Vec<CertificateDer<'static>>, _>>()
         .map_err(|err| format!("invalid certificate PEM: {err}"))?;
     if certs.is_empty() {
         return Err("the certificate file contains no certificates".to_string());
     }
-    let key_file = fs::File::open(key_path)
+    let key = PrivateKeyDer::from_pem_file(key_path)
         .map_err(|err| format!("cannot read private key {}: {err}", key_path.display()))?;
-    let key = rustls_pemfile::private_key(&mut BufReader::new(key_file))
-        .map_err(|err| format!("invalid private key PEM: {err}"))?
-        .ok_or_else(|| "the private key file contains no key".to_string())?;
     // The `tls12` rustls feature is deliberately disabled in Cargo.toml, so
     // the builder's supported-version set contains TLS 1.3 only (RFC 8446).
     let config = rustls::ServerConfig::builder()

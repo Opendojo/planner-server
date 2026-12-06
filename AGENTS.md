@@ -334,10 +334,12 @@ Rules:
 - Every user-visible change MUST add an entry under `## Pre-release` in the
   **same PR** that lands the change, headed by
   `### [x.y.z] YYYY-MM-DD (HH:MM if needed) - one line synthetic title`.
-  Pre-release sections use `0.0.x` versions assigned oldest → newest from
-  git history; a released section bears the version from `Cargo.toml`. Take
-  the date/title from `git log` (or today's date for uncommitted work); do
-  not invent an ordering by category.
+  Pre-release sections use `0.0.x` versions before the first release; after
+  a release, post-release work uses a SemVer prerelease of the next version
+  (e.g. `0.1.1-prerelease.1`) so it sorts after the released tag. A released
+  section bears the version from `Cargo.toml`. Take the date/title from
+  `git log` (or today's date for uncommitted work); do not invent an ordering
+  by category.
 - Bullets keep one imperative fragment per line ("Add Parquet compaction
   policy"); for significant decisions, cite the ADR ("… (ADR-0003)").
 - Never rewrite dated sections after release; never delete entries —
@@ -397,6 +399,7 @@ order is tracked in [TASKS.md](TASKS.md), not here.
 | 21 | Standards profile | JSON:API 1.1 + current wire practice; patch formats / Sunset deferred | locked — [ADR-0011](docs/adr/0011-standards-profile.md) |
 | 22 | PostgreSQL backend in v1 | out of scope — stub stays; DuckDB is the v1 backend | out of scope — [ADR-0019](docs/adr/0019-v1-backend-scope.md) |
 | 23 | Changelog layout | versioned dated sections (`### [x.y.z] YYYY-MM-DD …`) under `## Pre-release`, no fixed categories | locked — [ADR-0012](docs/adr/0012-changelog-dated-sections.md) |
+| 24 | chrono unmaintained notice | keep chrono 0.4.45 for v1; ignore the INFO advisory with a review trigger | locked — [ADR-0020](docs/adr/0020-chrono-unmaintained.md) |
 
 
 

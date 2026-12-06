@@ -30,8 +30,10 @@ SemVer in the standards table), so §2.2 requires an ADR.
   ### [x.y.z] YYYY-MM-DD (HH:MM if needed) - one line synthetic title
   ```
 
-  Pre-release sections use `0.0.x` development versions, assigned oldest →
-  newest from git history; the earliest section is `[0.0.1]`. `HH:MM` is used
+  Pre-release sections use `0.0.x` development versions before the first
+  release (earliest: `[0.0.1]`). After a release, post-release work uses a
+  SemVer prerelease of the next version, e.g. `[0.1.1-prerelease.1]`, so it
+  sorts after the released tag. `HH:MM` is used
   when several sections share a date or when the commit time adds useful
   precision; otherwise the date alone is enough. Dates and titles come from
   git history (commit timestamps and messages), not guesses.

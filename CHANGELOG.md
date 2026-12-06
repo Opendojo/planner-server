@@ -3,9 +3,10 @@
 All notable changes to this project are documented here. Sections follow
 `### [x.y.z] YYYY-MM-DD (HH:MM if needed) - one line synthetic title`,
 newest first, with dates taken from git history. Versions follow
-[Semantic Versioning](https://semver.org/) (2.0.0): pre-release sections use
-`0.0.x` development versions (oldest → newest); a released section bears the
-version from `Cargo.toml`.
+[Semantic Versioning](https://semver.org/) (2.0.0): sections before the first
+release use `0.0.x` (oldest → newest); post-release work uses a SemVer
+prerelease of the next version (e.g. `0.1.1-prerelease.1`) so it sorts after
+the released tag; a released section bears the version from `Cargo.toml`.
 
 Binding rules: [AGENTS.md §14](AGENTS.md#14-changelog) and
 [ADR-0012](docs/adr/0012-changelog-dated-sections.md). The unreleased stream
@@ -13,6 +14,19 @@ lives under `## Pre-release`; releasing renames the top section to
 `## [X.Y.Z] - YYYY-MM-DD` and adds a fresh empty `## Pre-release`.
 
 ## Pre-release
+
+### [0.1.1-prerelease.1] 2026-12-06 - Resolve dependency policy advisories
+
+- Removed `rustls-pemfile` (RUSTSEC-2025-0134, unmaintained). PEM material is
+  now decoded with `rustls-pki-types::pem::PemObject`, already a transitive
+  dependency; no TLS behavior changed and the e2e TLS test still passes.
+- Documented the informational RUSTSEC-2026-0543 (`chrono` unmaintained, no
+  patched version) and added a time-bounded ignore in `deny.toml` and the CI
+  audit step. ADR-0020 records the rationale and the review trigger; real
+  vulnerabilities still fail the gate.
+- Extended the changelog version scheme to SemVer prereleases of the next
+  version after a release (ADR-0012), so this section is
+  `0.1.1-prerelease.1` rather than a lower `0.1.0-*` version.
 
 ## [0.1.0] - 2026-12-06
 

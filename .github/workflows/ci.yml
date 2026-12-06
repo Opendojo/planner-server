@@ -49,7 +49,9 @@ jobs:
           git diff --exit-code -- openapi/planner.openapi.yaml
 
       - name: Dependency audit
-        run: cargo audit
+        # RUSTSEC-2026-0543 is an INFO "unmaintained" notice with no patched
+        # version; ignored per ADR-0020. rustls-pemfile was removed outright.
+        run: cargo audit --ignore RUSTSEC-2026-0543
 
       - name: Dependency policy
         run: cargo deny check
