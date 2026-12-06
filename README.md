@@ -30,6 +30,82 @@ single data directory; backups are file copies.
 - DuckDB + Parquet default storage; the DSN scheme selects the backend at
   startup. The `postgres` feature is reserved for a future backend.
 
+## Quickstart (five minutes)
+
+Requires `curl` and `jq`. Pick one of the two paths; then use the shared
+[API walkthrough](#api-walkthrough) below.
+
+### Path A — binary
+
+```bash
+cargo build --release
+export PLANNER_DATA_DIR=/var/lib/planner
+export PLANNER_KEYS_FILE="$PLANNER_DATA_DIR/keys.json"
+install -d -m 0700 "$PLANNER_DATA_DIR"
+
+target/release/planner-server keys generate --name=quickstart > quickstart.key
+chmod 600 quickstart.key
+target/release/planner-server &          # dev mode: http://127.0.0.1:8080
+curl -fsS http://127.0.0.1:8080/readyz   # {"status":"ready"}
+
+BASE=http://127.0.0.1:8080               # used by the walkthrough
+```
+
+### Path B — Docker / Podman
+
+```bash
+cd deploy
+docker compose up -d                     # or: podman compose up -d
+sleep 10                                 # Caddy's backend health check
+docker compose run --rm --entrypoint cat planner /var/lib/planner/local.key > quickstart.key
+chmod 600 quickstart.key
+curl -kfsS https://localhost:8443/readyz
+
+BASE=https://localhost:8443              # used by the walkthrough
+```
+
+The compose stack mints the first key for you; `-k` is needed only because
+`localhost` uses a self-signed certificate. See
+[Docker Compose with TLS](#docker-compose-with-tls) for details.
+
+### API walkthrough
+
+```bash
+KEY=$(cat quickstart.key)
+AUTH="Authorization: Bearer $KEY"
+JSON='Content-Type: application/vnd.api+json'
+# The ETag is "v{version}" and arrives as a response header, not in the body.
+etag_of() { tr -d '\r' <<<"$1" | grep -i '^etag:' | cut -d' ' -f2; }
+
+# Create. `-D -` includes the response headers so we can capture the ETag.
+RESP=$(curl -fsS -D - -X POST "$BASE/api/v1/tasks" \
+  -H "$AUTH" -H "$JSON" \
+  -d '{"data":{"type":"tasks","attributes":{"title":"Write the report","priority":1}}}')
+ID=$(printf '%s\n' "$RESP" | tail -n1 | jq -r '.data.id')
+ETAG=$(etag_of "$RESP")                  # "v1", quotes included
+
+# List. `-g` disables curl's URL globbing for the bracketed pagination keys.
+curl -gfsS "$BASE/api/v1/tasks?page[number]=1&page[size]=10" -H "$AUTH" \
+  | jq '.data[].attributes.title'
+
+# Patch — PENDING -> NEEDS-ACTION is a legal edge; If-Match carries the ETag.
+RESP=$(curl -fsS -D - -X PATCH "$BASE/api/v1/tasks/$ID" \
+  -H "$AUTH" -H "$JSON" -H "If-Match: $ETAG" \
+  -d "{\"data\":{\"type\":\"tasks\",\"id\":\"$ID\",\"attributes\":{\"status\":\"NEEDS-ACTION\"}}}")
+ETAG=$(etag_of "$RESP")                  # "v2"
+
+# Delete — re-use the latest ETag; 204 means it is gone.
+curl -fsS -o /dev/null -w '%{http_code}\n' -X DELETE "$BASE/api/v1/tasks/$ID" \
+  -H "$AUTH" -H "If-Match: $ETAG"         # 204
+```
+
+A stale `If-Match` yields `412`; an illegal status transition yields `409`.
+When you are done, stop the binary with `kill %1`, or run
+`docker compose -f deploy/compose.yaml down` for the container path. Back up
+`tasks.parquet`, `audit.jsonl` and `keys.json` from `$PLANNER_DATA_DIR` (or the
+`planner-data` volume) as described under
+[Storage and backup](#storage-and-backup).
+
 ## Installation
 
 ### Prerequisites

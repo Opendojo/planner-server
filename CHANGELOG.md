@@ -35,6 +35,8 @@ Binding rules: [AGENTS.md §14](AGENTS.md#14-changelog) and
   planner listener, env-file configuration and healthchecks. A one-shot `keys`
   service issues the first API key before the server starts; README documents
   the compose workflow, key retrieval and Podman Compose usage.
+- Added a verified five-minute quickstart: binary and Docker paths, key
+  creation, create/list/patch/delete with `If-Match`, and a backup reminder.
 
 ## Release [0.1.2] - 2026-12-06
 
