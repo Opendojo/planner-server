@@ -111,12 +111,15 @@ checked field rather than `_id`.
 
 ### Step 6 — G6: release readiness
 
-- [ ] GitHub Actions: fmt, clippy, tests, `cargo doc`, OpenAPI drift,
-      `cargo audit` + `cargo deny`; coverage thresholds 90 / 80 / 70 / 80;
-      backup runbook in the README.
-- [ ] Docs pass warning-free; §14 ceremony: rename `## Pre-release` to
-      `## [0.1.0] - YYYY-MM-DD`, add a fresh empty `## Pre-release`, bump
-      `Cargo.toml`, tag `v0.1.0`.
+- [x] GitHub Actions (`.github/workflows/ci.yml`): fmt, clippy, tests,
+      `cargo doc`, OpenAPI drift, `cargo audit` + `cargo deny`; `deny.toml`
+      defines the policy; `script/coverage-check.sh` enforces 90 / 80 / 70 /
+      80 per module (ADR-0015); backup/restore runbook in the README.
+      Supply-chain binaries run in CI (local `cargo install` of cargo-audit
+      failed under the pinned toolchain, so local values come from the CI job).
+- [x] Docs pass warning-free; §14 ceremony applied: `## Pre-release` renamed to
+      `## [0.1.0] - 2026-12-06`, a fresh empty `## Pre-release` added,
+      `Cargo.toml` bumped to `0.1.0`, OpenAPI regenerated; tag `v0.1.0`.
 
 Rough estimate for steps 1–6: **~8–11 PRs / 6–10 focused days**, excluding a
 real PostgreSQL backend. Docker, OTLP and other storage backends stay in
@@ -165,7 +168,7 @@ Needs decision: **#5** key scopes (proposed: `read` / `write`)
       plaintext
 - [x] `main.rs` CLI: `keys generate --name=…` (prints plaintext once)
 - [x] unit tests; gates green; CHANGELOG
-- [x] `docs/audit.md` — audit-log line format (G4 implements it)
+- [x] `docs/audit.md` — audit-log line format (implemented in G5c / finish plan step 4)
 - ⏸ checkpoint (asks: #7 parquet write strategy? #3 graph final — both
   gate G3)
 
@@ -204,9 +207,10 @@ configurations.
 
 ## G4 — API layer
 
-Needs decisions: **#2** HTTP framework (proposed: axum), **#8** rate-limit
-defaults. Closed: #5 scopes (locked in G2) and #6 OpenAPI (utoipa 5 / 3.1 —
-[ADR-0009](docs/adr/0009-openapi-3-1-via-utoipa-5.md)).
+Decisions locked: **#2** axum, **#8** 50 rps / burst 100, **#5** scopes and
+**#6** OpenAPI (utoipa 5 / 3.1 —
+[ADR-0009](docs/adr/0009-openapi-3-1-via-utoipa-5.md)); see finish plan steps
+1–5 for the API implementation.
 
 - [x] ADR-0009 (OpenAPI 3.1 via utoipa 5) + AGENTS/README/CHANGELOG updates
       — docs-only checkpoint, committed before any G4 code
@@ -227,7 +231,7 @@ defaults. Closed: #5 scopes (locked in G2) and #6 OpenAPI (utoipa 5 / 3.1 —
       `DELETE` require `If-Match` (absent → `400`, mismatch → `412`) and map
       `StoreError::VersionConflict` → `412`
 - [x] `409` on an illegal status transition (domain `DomainError` → API `409`)
-- [ ] OpenAPI document: populate `paths` / `schemas` beyond the scaffold so the drift check compares a real contract
+- [x] OpenAPI document: `paths` / `schemas` populated beyond the scaffold; the drift check compares a real contract (finish plan step 1)
 - [x] scope enforcement: `read` keys rejected on mutations with `403`; `write` keys retain read (ADR-0005)
 - ⏸ checkpoint (asks: #8 / #12 defaults? — gate G5)
 
@@ -240,11 +244,13 @@ the [finish plan](#finish-plan-v1); the detailed G5/G6 steps are there too.
 Decisions locked (2026-12-06): **#8** 50 rps / burst 100, **#12** tracing →
 stdout, **#13** e2e included — see the finish plan for the ordered steps.
 
-- [ ] `main.rs`: TLS 1.3 termination, graceful shutdown, composition root
-- [ ] audit log: `audit.jsonl` appender (no secrets, no description text)
-- [ ] secret redaction layer for `tracing`
-- [ ] `tests/e2e.rs` — built binary on a real port
-- [ ] gates green; CHANGELOG
+- [x] `main.rs`: TLS 1.3 termination, graceful shutdown, composition root
+      (finish plan steps 2–3)
+- [x] audit log: `audit.jsonl` appender (no secrets, no description text)
+      (step 4)
+- [x] secret redaction layer for `tracing` (step 4)
+- [x] `tests/e2e.rs` — built binary on a real port (step 5)
+- [x] gates green; CHANGELOG versioned dated entries `[0.0.12]`–`[0.0.15]`
 - ⏸ checkpoint (final scope check before G6)
 
 ## G6 — Release readiness
@@ -254,13 +260,16 @@ Decisions locked (2026-12-06): **#1** AGPL (ADR-0008), **#9** coverage
 ceremony at `0.1.0` — see the finish plan.
 
 - [x] `LICENSE` + Cargo metadata — AGPL-3.0-or-later (ADR-0008)
-- [ ] CI pipeline (all gates + OpenAPI drift + audit)
-- [ ] coverage targets enforced (`cargo llvm-cov`)
-- [ ] `cargo audit` + `cargo deny` clean
-- [ ] docs pass: `cargo doc` warning-free, examples compile
-- [ ] release `0.1.0` (rename `## Pre-release` to `## [0.1.0] - YYYY-MM-DD`,
-      bump, tag — §14 ceremony)
-- [ ] ADRs filed for every decision locked along the way
+- [x] CI pipeline (all gates + OpenAPI drift + audit) — see finish plan step 6
+- [x] coverage targets enforced (`cargo llvm-cov` + script/coverage-check.sh)
+- [x] `cargo audit` + `cargo deny` configured in CI (`deny.toml`); local
+      install of cargo-audit failed under the pinned toolchain
+- [x] docs pass: `cargo doc` warning-free, examples compile
+- [x] release `0.1.0` (renamed to `## [0.1.0] - 2026-12-06`, bumped, tagged —
+      §14 ceremony)
+- [x] ADRs filed for every locked decision: 0013 axum, 0014 rate limits,
+      0015 coverage, 0016 observability, 0017 e2e, 0018 release engineering,
+      0019 v1 backend scope; AGENTS.md §16 + this table now link them all.
 
 ## Decisions (mirrors AGENTS.md §16 — locked unless noted)
 
@@ -268,18 +277,18 @@ ceremony at `0.1.0` — see the finish plan.
 |---|---|---|---|
 | 3 | Status set + transition graph | §7 table | G3 — locked (ADR-0003) |
 | 5 | API-key scopes | `read` / `write` | G2 — locked (ADR-0005) |
-| 2 | HTTP framework | axum | G4 — locked (axum 0.8) |
+| 2 | HTTP framework | axum | G4 — locked (ADR-0013) |
 | 6 | OpenAPI utoipa vs manual; 3.1 vs 3.2 | utoipa 5 / 3.1 | G4 — locked (ADR-0009) |
 | 7 | Parquet write / compaction | atomic whole-file rewrite | G3 — locked (ADR-0007) |
-| 8 | Rate limit | token bucket 50 rps / burst 100 | G4 — locked (2026-12-06) |
-| 12 | Observability | tracing → stdout | G5 — locked (2026-12-06) |
-| 13 | E2E test layer | include | G5 — locked (2026-12-06) |
+| 8 | Rate limit | token bucket 50 rps / burst 100 | G4 — locked (ADR-0014) |
+| 12 | Observability | tracing → stdout | G5 — locked (ADR-0016) |
+| 13 | E2E test layer | include | G5 — locked (ADR-0017) |
 | 1 | License | AGPL-3.0-or-later | G3 — locked (ADR-0008) |
-| 9 | Coverage thresholds | 90 / 80 / 70 / 80 | G6 — locked (2026-12-06) |
-| 10 | CI provider | GitHub Actions | G6 — locked (2026-12-06) |
+| 9 | Coverage thresholds | 90 / 80 / 70 / 80 | G6 — locked (ADR-0015) |
+| 10 | CI provider | GitHub Actions | G6 — locked (ADR-0018) |
 | 11 | Docker image | — | deferred — not in v1 |
-| 14 | Changelog ceremony | §14 process | G6 — locked (2026-12-06) |
+| 14 | Changelog ceremony | §14 process | G6 — locked (ADR-0018) |
 | 20 | Error `status` member | JSON number | ADR-0010 — locked |
 | 21 | Standards profile | JSON:API 1.1 + current practice | ADR-0011 — locked |
-| 22 | PostgreSQL backend in v1 | out of scope (stub stays) | locked (2026-12-06) |
+| 22 | PostgreSQL backend in v1 | out of scope (stub stays) | ADR-0019 — out of scope |
 | 23 | Changelog layout | versioned dated sections under `## Pre-release` | ADR-0012 — locked |

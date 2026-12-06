@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.99.0"
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install supply-chain and coverage tools
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit,cargo-deny,cargo-llvm-cov
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Lint
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Tests
+        run: cargo test --all-features
+
+      - name: Documentation
+        run: cargo doc --no-deps --all-features
+
+      - name: OpenAPI drift
+        run: |
+          cargo run -- openapi
+          git diff --exit-code -- openapi/planner.openapi.yaml
+
+      - name: Dependency audit
+        run: cargo audit
+
+      - name: Dependency policy
+        run: cargo deny check
+
+      - name: Coverage thresholds
+        run: |
+          cargo llvm-cov --no-report --all-features
+          bash script/coverage-check.sh

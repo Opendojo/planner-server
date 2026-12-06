@@ -300,6 +300,23 @@ Writes are **atomic** (ADR-0007): the whole dataset lives in memory and is
 persisted as `tasks.parquet.tmp` + an atomic rename — a reader never sees a
 partially written file, and a backup is a plain file copy.
 
+### Backup and restore
+
+The durable state of a v1 server is two files in `PLANNER_DATA_DIR`:
+`tasks.parquet` and `audit.jsonl`.
+
+1. **Back up:** stop the server (or send SIGTERM and wait for it to exit), then
+   copy both files to a snapshot directory outside `PLANNER_DATA_DIR`. Stopping
+   first avoids a snapshot whose task data and audit trail disagree.
+2. **Restore:** stop the server, copy both files back into `PLANNER_DATA_DIR`,
+   then start it again. The key file (`PLANNER_KEYS_FILE`) is *not* part of the
+   data snapshot — back it up separately with mode `0600`.
+3. **Verify:** `GET /readyz` must answer `200` after a restore; the audit file
+   should remain parseable JSON Lines.
+
+No rotation is performed in v1. Snapshots are plain files, so standard
+filesystem backup tooling suffices.
+
 The column layout is deliberately SQL-compatible so the two backends stay in
 lockstep (single source of truth: `src/store/schema.rs`). All string
 columns are untyped `VARCHAR`/`text` — length and vocabulary checks are

@@ -14,6 +14,22 @@ lives under `## Pre-release`; releasing renames the top section to
 
 ## Pre-release
 
+## [0.1.0] - 2026-12-06
+
+### [0.0.16] 2026-12-06 - Add CI gates, coverage policy and the release runbook
+
+- GitHub Actions pipeline runs fmt, clippy, tests, docs, OpenAPI drift,
+  `cargo audit`, `cargo deny` and coverage on every push/PR, using the pinned
+  1.99 toolchain.
+- `deny.toml` defines the dependency policy; `script/coverage-check.sh`
+  enforces the per-module targets (domain 90 / store 80 / api 70 / config 80)
+  from ADR-0015.
+- ADRs 0013–0019 record the decisions that were previously locked without a
+  document: axum, rate-limit defaults, coverage thresholds, observability,
+  e2e, release engineering and the v1 DuckDB-only backend scope.
+- README documents backup and restore for `tasks.parquet`, `audit.jsonl` and
+  the separately-backed-up key file.
+
 ### [0.0.15] 2026-12-06 - Exercise the built binary end-to-end over HTTP and HTTPS
 
 - Added `tests/e2e.rs`: it spawns the compiled binary on real loopback ports

@@ -375,19 +375,19 @@ order is tracked in [TASKS.md](TASKS.md), not here.
 | # | Decision | Default / outcome | Status |
 |---|---|---|---|
 | 1 | License | AGPL-3.0-or-later (`LICENSE`) | locked — [ADR-0008](docs/adr/0008-license-agpl.md) |
-| 2 | HTTP framework | axum (tokio / hyper / tower) | locked |
+| 2 | HTTP framework | axum (tokio / hyper / tower) | locked — [ADR-0013](docs/adr/0013-axum-http-framework.md) |
 | 3 | Final status set + transition graph | §7 table | locked — [ADR-0003](docs/adr/0003-icalendar-status-vocabulary.md) |
 | 4 | Assignee model | free-form string; user/ID references later | open |
 | 5 | API-key scopes | `read` / `write` | locked — [ADR-0005](docs/adr/0005-api-key-storage.md) |
 | 6 | OpenAPI: utoipa-generated vs hand-maintained YAML; 3.1 vs 3.2 | utoipa 5, OpenAPI 3.1 | locked — [ADR-0009](docs/adr/0009-openapi-3-1-via-utoipa-5.md) |
 | 7 | Parquet write / compaction strategy | atomic whole-file rewrite | locked — [ADR-0007](docs/adr/0007-atomic-whole-file-rewrite.md) |
-| 8 | Rate-limit algorithm + defaults | token bucket 50 rps / burst 100 | locked |
-| 9 | Coverage thresholds | domain ≥ 90 / store ≥ 80 / api ≥ 70 / config ≥ 80 | locked |
-| 10 | CI provider + pipeline | GitHub Actions | locked |
+| 8 | Rate-limit algorithm + defaults | token bucket 50 rps / burst 100 | locked — [ADR-0014](docs/adr/0014-rate-limit-defaults.md) |
+| 9 | Coverage thresholds | domain ≥ 90 / store ≥ 80 / api ≥ 70 / config ≥ 80 | locked — [ADR-0015](docs/adr/0015-coverage-thresholds.md) |
+| 10 | CI provider + pipeline | GitHub Actions | locked — [ADR-0018](docs/adr/0018-release-engineering.md) |
 | 11 | Docker image / deployment target | — | deferred |
-| 12 | Observability | `tracing` → structured stdout; OTLP later | locked |
-| 13 | E2E test layer (binary over a real port) | include | locked |
-| 14 | Changelog release / tag ceremony | §14 process (rename, bump, tag) | locked |
+| 12 | Observability | `tracing` → structured stdout; OTLP later | locked — [ADR-0016](docs/adr/0016-observability.md) |
+| 13 | E2E test layer (binary over a real port) | include | locked — [ADR-0017](docs/adr/0017-e2e-layer.md) |
+| 14 | Changelog release / tag ceremony | §14 process (rename, bump, tag) | locked — [ADR-0018](docs/adr/0018-release-engineering.md) |
 | 15 | `TaskId` wire form: canonical UUID **string** in JSON (serde_json is always "human-readable", even `to_vec`); 16-byte column mapping lives in the store layer | [ADR-0004](docs/adr/0004-uuidv7-task-ids.md) | locked |
 | 16 | Time wire format: RFC 3339 `Z` suffix + minimal **lossless** fractional seconds (never truncated, round-trip safe) | lossless RFC 3339 `Z` | locked |
 | 17 | A task may be **created** in any status except the terminal `ACTED` (creation ≠ a graph edge, but must not skip to terminal) | any non-terminal initial state | locked |
@@ -395,7 +395,7 @@ order is tracked in [TASKS.md](TASKS.md), not here.
 | 19 | **Candidate storage backends** beyond the committed pair (duckdb default, postgres feature): **sqlite** (file-based, inherits the copy-as-backup + atomic-rewrite model) is the most plausible; others (e.g. mysql) open. The extension point is settled (`Dsn` enum + `TaskStore` trait + contract suite); each new backend requires its own ADR + driver-crate justification (§13) + a contract-suite CI run. The `dsn` crate was evaluated and rejected (non-standard `protocol(address)` grammar; we only detect the scheme) | sqlite is the plausible next candidate | open (track, don't pre-build) |
 | 20 | JSON:API error `status` member type | JSON number (RFC 9457 style) | locked — [ADR-0010](docs/adr/0010-numeric-error-status.md) |
 | 21 | Standards profile | JSON:API 1.1 + current wire practice; patch formats / Sunset deferred | locked — [ADR-0011](docs/adr/0011-standards-profile.md) |
-| 22 | PostgreSQL backend in v1 | out of scope — stub stays; DuckDB is the v1 backend | out of scope |
+| 22 | PostgreSQL backend in v1 | out of scope — stub stays; DuckDB is the v1 backend | out of scope — [ADR-0019](docs/adr/0019-v1-backend-scope.md) |
 | 23 | Changelog layout | versioned dated sections (`### [x.y.z] YYYY-MM-DD …`) under `## Pre-release`, no fixed categories | locked — [ADR-0012](docs/adr/0012-changelog-dated-sections.md) |
 
 
