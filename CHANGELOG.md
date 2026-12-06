@@ -30,6 +30,11 @@ Binding rules: [AGENTS.md §14](AGENTS.md#14-changelog) and
 - The image is built with Docker media types (`provenance: false`) so the
   healthcheck survives in images pulled by Podman; the smoke script also runs
   locally with `podman`.
+- Added `deploy/compose.yaml` and `deploy/Caddyfile`: one-command HTTPS demo
+  with Caddy terminating TLS, a shared network namespace for the loopback-only
+  planner listener, env-file configuration and healthchecks. A one-shot `keys`
+  service issues the first API key before the server starts; README documents
+  the compose workflow, key retrieval and Podman Compose usage.
 
 ## Release [0.1.2] - 2026-12-06
 

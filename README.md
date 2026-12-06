@@ -186,6 +186,51 @@ The container runs as a non-root user and stops gracefully on SIGTERM. For a
 systemd service, use `podman generate systemd --new --name planner` after
 creating the container.
 
+### Docker Compose with TLS
+
+[`deploy/compose.yaml`](deploy/compose.yaml) is a one-command deployment with
+Caddy as a TLS reverse proxy. Caddy terminates HTTPS; planner-server runs in
+`production` mode with a plaintext listener on `127.0.0.1:8080`. Both containers
+share a network namespace via `network_mode: service:proxy`, so that loopback
+port is reachable only by Caddy — no second certificate pair is needed.
+
+```bash
+cd deploy
+docker compose up -d
+sleep 10                                   # Caddy's backend health check
+curl -k https://localhost:8443/readyz   # {"status":"ready"}
+```
+
+A `keys` service issues the first API key before the server starts. The
+plaintext is written **once** to `local.key` inside the data volume (mode
+`0600`); copy it out and store it in your secret manager:
+
+```bash
+docker compose run --rm --entrypoint cat planner /var/lib/planner/local.key > ci.key
+chmod 600 ci.key
+```
+
+Issue additional keys through the same compose project (it uses the same data
+volume):
+
+```bash
+docker compose run --rm planner keys generate --name=ci > ci.key
+chmod 600 ci.key
+```
+
+Copy `deploy/.env.example` to `deploy/.env` to change the defaults:
+`PLANNER_DOMAIN=localhost` uses Caddy's self-signed internal certificate
+(hence `curl -k`); set a real DNS name to get a Let's Encrypt certificate, and
+`PLANNER_HTTPS_PORT` to change the host port. Service configuration lives in
+[`deploy/planner.env`](deploy/planner.env); no secrets go in these files. A
+pre-issued `keys.json` can be mounted read-only instead — see the commented
+volume line in the compose file. Both services have healthchecks on `/readyz`.
+
+The compose file builds the image locally by default (`planner-server:local`).
+To run the published image instead, remove the `build:` block and set
+`image: ghcr.io/opendojo/planner-server:latest`. For Podman, use
+`podman compose up -d`; on SELinux add `:Z` to the Caddyfile bind mount.
+
 ## Configuration
 
 | Variable | Default | Purpose |
