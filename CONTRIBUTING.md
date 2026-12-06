@@ -43,7 +43,7 @@ code, tests, and reviews all move the project forward.
 ## Getting set up
 
 **Prerequisites:** [rustup](https://rustup.rs) — that's it. The toolchain
-is pinned to Rust **1.99** in `rust-toolchain.toml`; rustup picks it up
+is pinned to Rust **1.100.1** in `rust-toolchain.toml`; rustup picks it up
 automatically on the first `cargo` command. No database, no front-end, no
 external services: the default storage is an embedded DuckDB over a Parquet
 file.

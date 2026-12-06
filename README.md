@@ -110,7 +110,7 @@ When you are done, stop the binary with `kill %1`, or run
 
 ### Prerequisites
 
-- Rust **1.99** (pinned in `rust-toolchain.toml`) and `rustup`.
+- Rust **1.100.1** (pinned in `rust-toolchain.toml`) and `rustup`.
 - No system databases: DuckDB is linked into the binary.
 
 ### Build
@@ -176,7 +176,7 @@ curl -fsS http://127.0.0.1:8080/readyz   # {"status":"ready"}
 
 ### Docker
 
-The multi-stage `Dockerfile` builds the binary with Rust 1.99, copies the
+The multi-stage `Dockerfile` builds the binary with Rust 1.100.1, copies the
 DuckDB shared library into a slim runtime, and runs as a non-root user. The
 dedicated `.github/workflows/docker.yml` builds the image, runs
 `script/docker-smoke.sh` against it, and publishes

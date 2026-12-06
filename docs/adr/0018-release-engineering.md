@@ -20,7 +20,7 @@ SemVer), and pre-1.0 new features increment the minor version.
 
 ## Consequences
 
-- CI uses the pinned 1.99 toolchain from `rust-toolchain.toml`; a local gate
+- CI uses the pinned 1.100.1 toolchain from `rust-toolchain.toml`; a local gate
   failure reproduces in the pipeline.
 - Tagging is a maintainer action after the CI run is green; the tag is the
   release artifact boundary.

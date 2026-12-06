@@ -47,7 +47,7 @@ Do not duplicate status notes here.
 ```
 planner-server/                  ← single Cargo package (library + binary)
 ├── Cargo.toml                   [package] planner-server (lib + bin)
-├── rust-toolchain.toml          channel = "1.99.x"; components rustfmt, clippy
+├── rust-toolchain.toml          channel = "1.100.1"; components rustfmt, clippy
 ├── AGENTS.md  README.md  CHANGELOG.md
 ├── .gitignore                   /target, /data, /config
 ├── openapi/planner.openapi.yaml ← generated, drift-checked contract artifact
@@ -106,7 +106,7 @@ codebase outgrows that discipline, split into a crate workspace via ADR
 
 ## 4. Toolchain
 
-- Rust **1.99**, `edition = "2024"` (pinned in `rust-toolchain.toml`).
+- Rust **1.100.1**, `edition = "2024"` (pinned in `rust-toolchain.toml`).
 - Edition-2024 idioms are expected: `let-else`, inline format strings
   (`write!(f, "{}", x)`), unsafe ops inside `unsafe fn` must sit in
   explicit `unsafe` blocks (edition lint `unsafe_op_in_unsafe_fn`),

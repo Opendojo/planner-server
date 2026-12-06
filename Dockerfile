@@ -2,7 +2,7 @@
 
 # Multi-stage image for planner-server. The binary links libduckdb.so, so the
 # runtime stage must carry the shared library produced by libduckdb-sys.
-FROM rust:1.99-bookworm AS builder
+FROM rust:1.100.1-bookworm AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential ca-certificates cmake curl pkg-config unzip \

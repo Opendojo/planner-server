@@ -1,10 +1,9 @@
 [package]
 name = "planner-server"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100.1"
 description = "Standards-first HTTP API server for planned tasks (JSON:API 1.1, DuckDB + Parquet default storage)"
-homepage = "https://github.com/Opendojo/planner-server"
 repository = "https://github.com/Opendojo/planner-server"
 license = "AGPL-3.0-or-later"
 keywords = ["planner", "tasks", "jsonapi", "duckdb"]
