@@ -11,14 +11,14 @@
 //! Every error maps to the typed [`ApiError`] (JSON:API + RFC 9457); storage
 //! driver details never reach the client.
 
-use axum::Json;
 use axum::extract::{Path, RawQuery, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use crate::api::error::ApiError;
-use crate::api::jsonapi;
+use crate::api::jsonapi::{self, JsonApi};
+use crate::api::openapi::{ErrorDoc, TaskCollectionDoc, TaskDoc, TaskDraftDoc, TaskPatchDoc};
 use crate::api::state::TaskApiState;
 use crate::domain::error::DomainError;
 use crate::domain::status::TaskStatus;
@@ -140,6 +140,7 @@ pub struct CreateRequest {
 
 /// The `data` member of a create envelope — the task attributes.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct CreateData {
     #[serde(rename = "type", default)]
     r#type: String,
@@ -157,19 +158,39 @@ pub struct PatchRequest {
 
 /// The `data` member of a patch envelope — the optional task attributes.
 #[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct PatchData {
     #[serde(rename = "type", default)]
     r#type: String,
     #[serde(rename = "id", default)]
-    _id: Option<String>,
+    id: Option<String>,
     #[serde(default)]
     attributes: Option<TaskPatch>,
 }
 
 /// Create a task: `POST /api/v1/tasks` → `201` + `Location` + `ETag`.
+#[utoipa::path(
+    post,
+    path = "/api/v1/tasks",
+    tag = "tasks",
+    request_body(
+        content = TaskDraftDoc,
+        content_type = "application/vnd.api+json",
+        description = "JSON:API create envelope (`data.attributes`)"
+    ),
+    responses(
+        (status = 201, description = "Created", body = TaskDoc, content_type = "application/vnd.api+json"),
+        (status = 400, description = "Invalid request", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 401, description = "Missing or invalid Bearer key", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 403, description = "Key lacks write scope", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 415, description = "Unsupported media type", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 429, description = "Rate limited", body = ErrorDoc, content_type = "application/vnd.api+json")
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn create_task(
     State(state): State<TaskApiState>,
-    Json(req): Json<CreateRequest>,
+    JsonApi(req): JsonApi<CreateRequest>,
 ) -> Result<Response, ApiError> {
     if req.data.r#type != TASK_TYPE {
         return Err(ApiError::BadRequest);
@@ -180,13 +201,33 @@ pub async fn create_task(
     let draft = req.data.attributes;
     let task = state.store.create(&draft).await.map_err(api_error)?;
     let body = jsonapi::resource_envelope(&task);
-    let mut response = (StatusCode::CREATED, Json(body)).into_response();
+    let mut response = jsonapi::jsonapi_response(StatusCode::CREATED, body);
     response = with_headers(response, header::LOCATION, &task_self_link(&task))?;
     response = with_headers(response, header::ETAG, &task_etag(&task))?;
     Ok(response)
 }
 
 /// List tasks: `GET /api/v1/tasks` → `200` + a JSON:API collection envelope.
+#[utoipa::path(
+    get,
+    path = "/api/v1/tasks",
+    tag = "tasks",
+    params(
+        ("status" = Option<String>, Query, description = "Filter by canonical status token"),
+        ("assignee" = Option<String>, Query, description = "Filter by assignee"),
+        ("sort" = Option<String>, Query, description = "Ordering token"),
+        ("page[number]" = Option<u32>, Query, description = "1-based page number"),
+        ("page[size]" = Option<u32>, Query, description = "Page size (clamped)")
+    ),
+    responses(
+        (status = 200, description = "Task collection", body = TaskCollectionDoc, content_type = "application/vnd.api+json"),
+        (status = 400, description = "Invalid query", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 401, description = "Missing or invalid Bearer key", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 403, description = "Key lacks read scope", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 429, description = "Rate limited", body = ErrorDoc, content_type = "application/vnd.api+json")
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn list_task(
     State(task_state): State<TaskApiState>,
     RawQuery(query): RawQuery,
@@ -204,20 +245,26 @@ pub async fn list_task(
         .list(&task_query)
         .await
         .map_err(api_error)?;
-    let response = (
-        StatusCode::OK,
-        Json(jsonapi::task_collection(
-            &task_page,
-            task_query.page,
-            task_query.page_size,
-        )),
-    )
-        .into_response();
-    Ok(response)
+    let body = jsonapi::task_collection(&task_page, task_query.page, task_query.page_size);
+    Ok(jsonapi::jsonapi_response(StatusCode::OK, body))
 }
 
 /// Fetch one task: `GET /api/v1/tasks/{id}` → `200` + the resource envelope
 /// with the `ETag` (AGENTS.md §8).
+#[utoipa::path(
+    get,
+    path = "/api/v1/tasks/{id}",
+    tag = "tasks",
+    params(("id" = String, Path, description = "Server-generated UUIDv7 task id")),
+    responses(
+        (status = 200, description = "Task resource", body = TaskDoc, content_type = "application/vnd.api+json"),
+        (status = 401, description = "Missing or invalid Bearer key", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 403, description = "Key lacks read scope", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 404, description = "Unknown task", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 429, description = "Rate limited", body = ErrorDoc, content_type = "application/vnd.api+json")
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn get_task(
     State(state): State<TaskApiState>,
     Path(id): Path<String>,
@@ -230,7 +277,7 @@ pub async fn get_task(
         .map_err(api_error)?
         .ok_or(ApiError::NotFound)?;
     let body = jsonapi::resource_envelope(&task);
-    let mut response = (StatusCode::OK, Json(body)).into_response();
+    let mut response = jsonapi::jsonapi_response(StatusCode::OK, body);
     response = with_headers(response, header::ETAG, &task_etag(&task))?;
     Ok(response)
 }
@@ -239,13 +286,42 @@ pub async fn get_task(
 ///
 /// `If-Match` is required (absent → `400`, mismatch → `412`), version conflicts
 /// surface as [`ApiError::PreconditionFailed`] (AGENTS.md §8).
+#[utoipa::path(
+    patch,
+    path = "/api/v1/tasks/{id}",
+    tag = "tasks",
+    params(
+        ("id" = String, Path, description = "Server-generated UUIDv7 task id"),
+        ("If-Match" = String, Header, description = "ETag of the version being replaced")
+    ),
+    request_body(
+        content = TaskPatchDoc,
+        content_type = "application/vnd.api+json",
+        description = "JSON:API patch envelope (`data.attributes`)"
+    ),
+    responses(
+        (status = 200, description = "Updated task", body = TaskDoc, content_type = "application/vnd.api+json"),
+        (status = 400, description = "Invalid request or missing If-Match", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 401, description = "Missing or invalid Bearer key", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 403, description = "Key lacks write scope", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 404, description = "Unknown task", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 409, description = "Illegal status transition", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 412, description = "ETag mismatch", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 415, description = "Unsupported media type", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 429, description = "Rate limited", body = ErrorDoc, content_type = "application/vnd.api+json")
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn update_task(
     State(state): State<TaskApiState>,
     Path(id): Path<String>,
     headers: IfMatch,
-    Json(req): Json<PatchRequest>,
+    JsonApi(req): JsonApi<PatchRequest>,
 ) -> Result<Response, ApiError> {
     if req.data.r#type != TASK_TYPE {
+        return Err(ApiError::BadRequest);
+    }
+    if req.data.id.as_deref() != Some(id.as_str()) {
         return Err(ApiError::BadRequest);
     }
     let task_id = task_id_from_path(&id)?;
@@ -277,7 +353,7 @@ pub async fn update_task(
         .await
         .map_err(api_error)?;
     let body = jsonapi::resource_envelope(&task);
-    let mut response = (StatusCode::OK, Json(body)).into_response();
+    let mut response = jsonapi::jsonapi_response(StatusCode::OK, body);
     response = with_headers(response, header::ETAG, &task_etag(&task))?;
     Ok(response)
 }
@@ -285,6 +361,25 @@ pub async fn update_task(
 /// Delete: `DELETE /api/v1/tasks/{id}` → `204` (no body).
 ///
 /// `If-Match` is required (absent → `400`, mismatch → `412`).
+#[utoipa::path(
+    delete,
+    path = "/api/v1/tasks/{id}",
+    tag = "tasks",
+    params(
+        ("id" = String, Path, description = "Server-generated UUIDv7 task id"),
+        ("If-Match" = String, Header, description = "ETag of the version being deleted")
+    ),
+    responses(
+        (status = 204, description = "Deleted"),
+        (status = 400, description = "Invalid request or missing If-Match", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 401, description = "Missing or invalid Bearer key", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 403, description = "Key lacks write scope", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 404, description = "Unknown task", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 412, description = "ETag mismatch", body = ErrorDoc, content_type = "application/vnd.api+json"),
+        (status = 429, description = "Rate limited", body = ErrorDoc, content_type = "application/vnd.api+json")
+    ),
+    security(("bearer_auth" = []))
+)]
 pub async fn delete_task(
     State(state): State<TaskApiState>,
     Path(id): Path<String>,

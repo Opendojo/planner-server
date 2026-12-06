@@ -5,9 +5,598 @@ info:
   license:
     name: AGPL-3.0-or-later
     identifier: AGPL-3.0-or-later
-  version: 0.0.10
-paths: {}
-components: {}
+  version: 0.0.11
+paths:
+  /api/v1/openapi.json:
+    get:
+      tags:
+      - health
+      summary: Serve the generated OpenAPI document (`GET /api/v1/openapi.json`).
+      operationId: openapi_json
+      responses:
+        '200':
+          description: OpenAPI 3.1 document
+  /api/v1/tasks:
+    get:
+      tags:
+      - tasks
+      summary: 'List tasks: `GET /api/v1/tasks` → `200` + a JSON:API collection envelope.'
+      operationId: list_task
+      parameters:
+      - name: status
+        in: query
+        description: Filter by canonical status token
+        required: false
+        schema:
+          type: string
+      - name: assignee
+        in: query
+        description: Filter by assignee
+        required: false
+        schema:
+          type: string
+      - name: sort
+        in: query
+        description: Ordering token
+        required: false
+        schema:
+          type: string
+      - name: page[number]
+        in: query
+        description: 1-based page number
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      - name: page[size]
+        in: query
+        description: Page size (clamped)
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      responses:
+        '200':
+          description: Task collection
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/TaskCollectionDoc'
+        '400':
+          description: Invalid query
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid Bearer key
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Key lacks read scope
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limited
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearer_auth: []
+    post:
+      tags:
+      - tasks
+      summary: 'Create a task: `POST /api/v1/tasks` → `201` + `Location` + `ETag`.'
+      operationId: create_task
+      requestBody:
+        description: JSON:API create envelope (`data.attributes`)
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: '#/components/schemas/TaskDraft'
+        required: true
+      responses:
+        '201':
+          description: Created
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          description: Invalid request
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid Bearer key
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Key lacks write scope
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Unsupported media type
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limited
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearer_auth: []
+  /api/v1/tasks/{id}:
+    get:
+      tags:
+      - tasks
+      summary: |-
+        Fetch one task: `GET /api/v1/tasks/{id}` → `200` + the resource envelope
+        with the `ETag` (AGENTS.md §8).
+      operationId: get_task
+      parameters:
+      - name: id
+        in: path
+        description: Server-generated UUIDv7 task id
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Task resource
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '401':
+          description: Missing or invalid Bearer key
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Key lacks read scope
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unknown task
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limited
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearer_auth: []
+    delete:
+      tags:
+      - tasks
+      summary: 'Delete: `DELETE /api/v1/tasks/{id}` → `204` (no body).'
+      description: '`If-Match` is required (absent → `400`, mismatch → `412`).'
+      operationId: delete_task
+      parameters:
+      - name: id
+        in: path
+        description: Server-generated UUIDv7 task id
+        required: true
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        description: ETag of the version being deleted
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Deleted
+        '400':
+          description: Invalid request or missing If-Match
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid Bearer key
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Key lacks write scope
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unknown task
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '412':
+          description: ETag mismatch
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limited
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearer_auth: []
+    patch:
+      tags:
+      - tasks
+      summary: 'Partial update: `PATCH /api/v1/tasks/{id}` → `200` + the updated envelope.'
+      description: |-
+        `If-Match` is required (absent → `400`, mismatch → `412`), version conflicts
+        surface as [`ApiError::PreconditionFailed`] (AGENTS.md §8).
+      operationId: update_task
+      parameters:
+      - name: id
+        in: path
+        description: Server-generated UUIDv7 task id
+        required: true
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        description: ETag of the version being replaced
+        required: true
+        schema:
+          type: string
+      requestBody:
+        description: JSON:API patch envelope (`data.attributes`)
+        content:
+          application/vnd.api+json:
+            schema:
+              $ref: '#/components/schemas/TaskPatch'
+        required: true
+      responses:
+        '200':
+          description: Updated task
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Task'
+        '400':
+          description: Invalid request or missing If-Match
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: Missing or invalid Bearer key
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Key lacks write scope
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: Unknown task
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: Illegal status transition
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '412':
+          description: ETag mismatch
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '415':
+          description: Unsupported media type
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: Rate limited
+          content:
+            application/vnd.api+json:
+              schema:
+                $ref: '#/components/schemas/Error'
+      security:
+      - bearer_auth: []
+  /healthz:
+    get:
+      tags:
+      - health
+      summary: Liveness probe — the process answers; storage is checked by readiness.
+      operationId: liveness
+      responses:
+        '200':
+          description: Process is live
+  /readyz:
+    get:
+      tags:
+      - health
+      summary: Readiness probe — the process is ready to serve task traffic.
+      operationId: readiness
+      responses:
+        '200':
+          description: Process is ready
+components:
+  schemas:
+    Error:
+      type: object
+      description: The JSON:API `errors` envelope used by every 4xx/5xx response.
+      required:
+      - errors
+      properties:
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/ErrorObjectDoc'
+          description: Problem-detail objects.
+    ErrorObjectDoc:
+      type: object
+      description: One problem-detail member inside a JSON:API `errors` object (ADR-0010).
+      required:
+      - type
+      - status
+      - title
+      - detail
+      - instance
+      properties:
+        detail:
+          type: string
+          description: Safe, client-facing detail.
+        instance:
+          type: string
+          description: Request URI that produced the problem.
+        status:
+          type: integer
+          format: int32
+          description: HTTP status as a JSON **number**.
+          minimum: 0
+        title:
+          type: string
+          description: Short human title.
+        type:
+          type: string
+          description: Machine-readable problem type URI.
+    Task:
+      type: object
+      description: A JSON:API task resource object.
+      required:
+      - type
+      - id
+      - attributes
+      properties:
+        attributes:
+          $ref: '#/components/schemas/TaskAttributesDoc'
+          description: Task fields.
+        id:
+          type: string
+          description: Server-generated UUIDv7 id.
+        type:
+          type: string
+          description: JSON:API resource type — always `tasks`.
+    TaskAttributesDoc:
+      type: object
+      description: The JSON:API task attributes as published in the contract.
+      required:
+      - title
+      - status
+      - substate
+      - priority
+      - version
+      - created_at
+      - updated_at
+      properties:
+        assignee:
+          type:
+          - string
+          - 'null'
+          description: Optional free-form assignee.
+        completed_at:
+          type:
+          - string
+          - 'null'
+          description: RFC 3339 UTC completion instant, when applicable.
+        created_at:
+          type: string
+          description: RFC 3339 UTC creation instant.
+        description:
+          type:
+          - string
+          - 'null'
+          description: Optional long-form description.
+        due:
+          type:
+          - string
+          - 'null'
+          description: RFC 3339 UTC due instant.
+        estimated_duration:
+          type:
+          - string
+          - 'null'
+          description: ISO 8601 duration estimate.
+        priority:
+          type: integer
+          format: int32
+          description: 1 (most urgent) through 9 (least).
+          minimum: 0
+        reason:
+          type:
+          - string
+          - 'null'
+          description: Optional reason for a non-`OK` substate.
+        status:
+          type: string
+          description: Canonical uppercase iCalendar status token.
+        substate:
+          type: string
+          description: RFC 10051 substate.
+        title:
+          type: string
+          description: Human title, 1–200 characters.
+        updated_at:
+          type: string
+          description: RFC 3339 UTC last-mutation instant.
+        version:
+          type: integer
+          format: int64
+          description: Optimistic-concurrency version; the source of the `ETag`.
+          minimum: 0
+    TaskCollectionDoc:
+      type: object
+      description: A JSON:API collection of tasks with page metadata.
+      required:
+      - data
+      - meta
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+          description: The page's task resources.
+        meta:
+          description: Pagination metadata.
+    TaskDraft:
+      type: object
+      description: The create payload's `attributes` member.
+      required:
+      - title
+      properties:
+        assignee:
+          type:
+          - string
+          - 'null'
+          description: Optional assignee.
+        description:
+          type:
+          - string
+          - 'null'
+          description: Optional description.
+        due:
+          type:
+          - string
+          - 'null'
+          description: Optional RFC 3339 due instant.
+        estimated_duration:
+          type:
+          - string
+          - 'null'
+          description: Optional ISO 8601 duration.
+        priority:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          description: Optional priority.
+          minimum: 0
+        reason:
+          type:
+          - string
+          - 'null'
+          description: Optional reason.
+        status:
+          type:
+          - string
+          - 'null'
+          description: Optional initial status (anything but terminal `ACTED`).
+        substate:
+          type:
+          - string
+          - 'null'
+          description: Optional substate.
+        title:
+          type: string
+          description: Required title.
+    TaskPatch:
+      type: object
+      description: The patch payload's `attributes` member — only present fields change.
+      properties:
+        assignee:
+          type:
+          - string
+          - 'null'
+          description: New assignee, when present.
+        description:
+          type:
+          - string
+          - 'null'
+          description: New description, when present.
+        due:
+          type:
+          - string
+          - 'null'
+          description: New due instant, when present.
+        estimated_duration:
+          type:
+          - string
+          - 'null'
+          description: New duration estimate, when present.
+        priority:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          description: New priority, when present.
+          minimum: 0
+        reason:
+          type:
+          - string
+          - 'null'
+          description: New reason, when present.
+        status:
+          type:
+          - string
+          - 'null'
+          description: New status, when present.
+        substate:
+          type:
+          - string
+          - 'null'
+          description: New substate, when present.
+        title:
+          type:
+          - string
+          - 'null'
+          description: New title, when present.
+  securitySchemes:
+    bearer_auth:
+      type: http
+      scheme: bearer
+      bearerFormat: planner_
 tags:
 - name: tasks
   description: Task CRUD + optimistic concurrency

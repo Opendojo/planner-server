@@ -6,6 +6,7 @@ use axum::Router;
 use super::auth::bearer_auth;
 use super::handlers::health::{liveness, readiness};
 use super::handlers::tasks::{create_task, delete_task, get_task, list_task, update_task};
+use super::jsonapi::error_instance;
 use super::openapi::openapi_json;
 use super::rate_limit::rate_limit;
 use super::state::TaskApiState;
@@ -46,6 +47,9 @@ fn task_routes(state: TaskApiState) -> Router {
                 .delete(delete_task),
         )
         .route("/openapi.json", axum::routing::get(openapi_json))
+        // Outermost: stamp `instance` on every error response, including
+        // those produced by auth / rate limiting.
+        .layer(axum::middleware::from_fn(error_instance))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             bearer_auth,

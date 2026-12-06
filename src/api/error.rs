@@ -24,6 +24,8 @@ pub enum ApiError {
     PreconditionFailed,
     /// `429` — rate limit exceeded.
     TooManyRequests,
+    /// `415` — request body media type is not `application/vnd.api+json`.
+    UnsupportedMediaType,
     /// `501` — route scaffolded but handler not yet implemented.
     NotImplemented,
     /// `500` — unexpected internal error (details go to logs, not client).
@@ -41,6 +43,7 @@ impl ApiError {
             Self::Conflict => StatusCode::CONFLICT,
             Self::PreconditionFailed => StatusCode::PRECONDITION_FAILED,
             Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
+            Self::UnsupportedMediaType => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             Self::NotImplemented => StatusCode::NOT_IMPLEMENTED,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -56,6 +59,7 @@ impl ApiError {
             Self::Conflict => "conflict",
             Self::PreconditionFailed => "precondition-failed",
             Self::TooManyRequests => "too-many-requests",
+            Self::UnsupportedMediaType => "unsupported-media-type",
             Self::NotImplemented => "not-implemented",
             Self::Internal => "internal-error",
         }
@@ -71,6 +75,7 @@ impl ApiError {
             Self::Conflict => "Conflict",
             Self::PreconditionFailed => "Precondition Failed",
             Self::TooManyRequests => "Too Many Requests",
+            Self::UnsupportedMediaType => "Unsupported Media Type",
             Self::NotImplemented => "Not Implemented",
             Self::Internal => "Internal Error",
         }
@@ -86,6 +91,7 @@ impl ApiError {
             Self::Conflict => "Illegal status transition",
             Self::PreconditionFailed => "Version mismatch (If-Match)",
             Self::TooManyRequests => "Rate limit exceeded",
+            Self::UnsupportedMediaType => "Expected application/vnd.api+json",
             Self::NotImplemented => "Not implemented yet",
             Self::Internal => "Internal error",
         }
@@ -100,6 +106,7 @@ impl IntoResponse for ApiError {
             self.type_name(),
             self.title(),
             self.detail(),
+            "about:blank",
         );
         (status, Json(body)).into_response()
     }
@@ -143,6 +150,18 @@ mod tests {
         assert_eq!(
             ApiError::PreconditionFailed.type_name(),
             "precondition-failed"
+        );
+    }
+
+    #[test]
+    fn unsupported_media_type_maps_to_415() {
+        assert_eq!(
+            ApiError::UnsupportedMediaType.status(),
+            StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
+        assert_eq!(
+            ApiError::UnsupportedMediaType.type_name(),
+            "unsupported-media-type"
         );
     }
 

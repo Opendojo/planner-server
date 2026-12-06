@@ -14,6 +14,21 @@ lives under `## Pre-release`; releasing renames the top section to
 
 ## Pre-release
 
+### [0.0.11] 2026-12-06 - Apply the JSON:API wire contract and publish a real OpenAPI document
+
+- Task payloads now use `application/vnd.api+json` on both sides of the wire:
+  task requests with another `Content-Type` are rejected with `415`, and task
+  responses carry the vendor media type.
+- Request envelopes reject unknown fields at the `data` level, and a patch
+  whose `data.id` disagrees with the path is a `400` (AGENTS.md §9).
+- JSON:API errors now include `instance`, stamped from the original request
+  URI (including the `/api/v1` prefix) by an outer router layer; `status`
+  remains a JSON number (ADR-0010).
+- The OpenAPI 3.1 document now contains all task / health / OpenAPI paths,
+  task and error schemas, the `bearer_auth` security scheme, and per-operation
+  media types. `openapi/planner.openapi.yaml` is regenerated and pinned by a
+  unit test; the package version is `0.0.11` (ADR-0009, ADR-0011).
+
 ### [0.0.10] 2026-12-06 - Lock the finish plan, standards profile and changelog format
 
 - Locked the v1 finish decisions and documented the remaining plan in

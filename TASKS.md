@@ -36,18 +36,19 @@ Decisions locked 2026-12-06 at step 0 (docs-only, done):
       (direction / decision register), README.md (standards + error example),
       TASKS.md (this plan), CHANGELOG.md. No behavior changed.
 
-### Step 1 — G4.5: wire conformance + real OpenAPI (next)
+### Step 1 — G4.5: wire conformance + real OpenAPI
 
-- [ ] RED tests for `application/vnd.api+json` on task payloads and request
+- [x] RED tests for `application/vnd.api+json` on task payloads and request
       `Content-Type`; numeric `status` + `instance` in error bodies; unknown
       `data.*` fields → `400`; patch body `id` must match the path id.
-- [ ] GREEN: add `deny_unknown_fields` to `CreateData` / `PatchData` in
-      `src/api/handlers/tasks.rs`; make `PatchData._id` a checked `id` and
-      reject a mismatch with `400`; apply the vendor media type to task
-      responses/requests; add `instance` in `src/api/jsonapi.rs`.
-- [ ] Annotate handlers with utoipa `#[utoipa::path]` + `ToSchema`;
-      regenerate `openapi/planner.openapi.yaml`; lock the drift check to a
-      real contract.
+- [x] GREEN: added `deny_unknown_fields` to `CreateData` / `PatchData` in
+      `src/api/handlers/tasks.rs`; `PatchData.id` is checked against the path
+      (`400` on mismatch); the vendor media type is required on task requests
+      (`415` otherwise) and returned on task responses; `instance` is stamped
+      from the original request URI by `jsonapi::error_instance`.
+- [x] Annotated handlers with utoipa `#[utoipa::path]` + `ToSchema`;
+      regenerated `openapi/planner.openapi.yaml` (real paths, task/error
+      schemas, `bearer_auth` scheme) and pinned it with a unit test.
 - ⏸ checkpoint before G5a.
 
 **`deny_unknown_fields` solution:** `CreateRequest` / `PatchRequest` and the

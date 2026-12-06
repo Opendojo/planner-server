@@ -166,7 +166,7 @@ async fn task_list_returns_the_created_task() {
                     axum::http::header::AUTHORIZATION,
                     format!("Bearer {plaintext}"),
                 )
-                .header(axum::http::header::CONTENT_TYPE, "application/json")
+                .header(axum::http::header::CONTENT_TYPE, "application/vnd.api+json")
                 .body(Body::from(create_body.to_string()))
                 .unwrap(),
         )
@@ -195,7 +195,7 @@ async fn task_list_returns_the_created_task() {
         .get(axum::http::header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default();
-    assert_eq!(content_type, "application/json");
+    assert_eq!(content_type, "application/vnd.api+json");
     let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     let value: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(value["meta"]["total"], 1);
@@ -267,7 +267,7 @@ async fn scope_is_enforced_per_method() {
                     axum::http::header::AUTHORIZATION,
                     format!("Bearer {read_key}"),
                 )
-                .header(axum::http::header::CONTENT_TYPE, "application/json")
+                .header(axum::http::header::CONTENT_TYPE, "application/vnd.api+json")
                 .body(Body::from(create_body.to_string()))
                 .unwrap(),
         )
@@ -286,7 +286,7 @@ async fn scope_is_enforced_per_method() {
                     axum::http::header::AUTHORIZATION,
                     format!("Bearer {write_key}"),
                 )
-                .header(axum::http::header::CONTENT_TYPE, "application/json")
+                .header(axum::http::header::CONTENT_TYPE, "application/vnd.api+json")
                 .body(Body::from(create_body.to_string()))
                 .unwrap(),
         )
@@ -363,7 +363,7 @@ impl TaskApi {
                     .uri("/api/v1/tasks")
                     .method("POST")
                     .header(axum::http::header::AUTHORIZATION, self.authorization())
-                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .header(axum::http::header::CONTENT_TYPE, "application/vnd.api+json")
                     .body(Body::from(body.to_string()))
                     .unwrap(),
             )
@@ -419,7 +419,7 @@ impl TaskApi {
             .uri(format!("/api/v1/tasks/{id}"))
             .method("PATCH")
             .header(axum::http::header::AUTHORIZATION, self.authorization())
-            .header(axum::http::header::CONTENT_TYPE, "application/json");
+            .header(axum::http::header::CONTENT_TYPE, "application/vnd.api+json");
         if let Some(if_match) = if_match {
             builder = builder.header(axum::http::header::IF_MATCH, if_match);
         }
@@ -608,4 +608,166 @@ async fn create_round_trips_all_attributes() {
     assert_eq!(attributes["priority"], 2);
     assert_eq!(attributes["due"], "2027-01-02T03:04:05Z");
     assert_eq!(attributes["estimated_duration"], "PT30M");
+}
+
+/// G4.5 (ADR-0011): task payloads use the JSON:API media type on both sides
+/// of the wire, and that type is echoed on success responses.
+#[tokio::test]
+async fn task_payloads_use_the_vendor_media_type() {
+    let api = TaskApi::new();
+    let body = serde_json::json!({
+        "data": { "type": "tasks", "attributes": { "title": "Vendor media type" } }
+    });
+    let response = api
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/tasks")
+                .method("POST")
+                .header(axum::http::header::AUTHORIZATION, api.authorization())
+                .header(axum::http::header::CONTENT_TYPE, "application/vnd.api+json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    assert_eq!(
+        response
+            .headers()
+            .get(axum::http::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()),
+        Some("application/vnd.api+json"),
+        "task responses carry the JSON:API media type"
+    );
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let id = serde_json::from_slice::<Value>(&bytes).unwrap()["data"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let response = api.get(&id).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response
+            .headers()
+            .get(axum::http::header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()),
+        Some("application/vnd.api+json")
+    );
+    let _ = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+}
+
+/// G4.5 (ADR-0011): a non-JSON:API `Content-Type` on a task write is
+/// rejected instead of being parsed as a different body grammar.
+#[tokio::test]
+async fn task_requests_reject_other_media_types() {
+    let api = TaskApi::new();
+    let body = serde_json::json!({
+        "data": { "type": "tasks", "attributes": { "title": "Wrong media type" } }
+    });
+    let response = api
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/tasks")
+                .method("POST")
+                .header(axum::http::header::AUTHORIZATION, api.authorization())
+                .header(axum::http::header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["errors"][0]["status"], 415);
+}
+
+/// G4.5: unknown fields are rejected at every level of the JSON:API envelope,
+/// including the `data` object (§9: never silently ignored).
+#[tokio::test]
+async fn unknown_fields_inside_data_are_rejected() {
+    let api = TaskApi::new();
+    let body = serde_json::json!({
+        "data": {
+            "type": "tasks",
+            "surprise": 1,
+            "attributes": { "title": "Strict data" }
+        }
+    });
+    let response = api
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/tasks")
+                .method("POST")
+                .header(axum::http::header::AUTHORIZATION, api.authorization())
+                .header(axum::http::header::CONTENT_TYPE, "application/vnd.api+json")
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let _ = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+}
+
+/// G4.5: a patch envelope whose `id` disagrees with the path is malformed,
+/// not silently applied to the path resource.
+#[tokio::test]
+async fn patch_body_id_must_match_the_path() {
+    let api = TaskApi::new();
+    let (id, etag) = api
+        .create(serde_json::json!({ "title": "Checked id" }))
+        .await;
+    let other = "0198f3c2-7a1b-7def-8e5a-2b6f3c9d1e2f";
+    let body = serde_json::json!({
+        "data": {
+            "type": "tasks",
+            "id": other,
+            "attributes": { "title": "Nope" }
+        }
+    });
+    let response = api
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/v1/tasks/{id}"))
+                .method("PATCH")
+                .header(axum::http::header::AUTHORIZATION, api.authorization())
+                .header(axum::http::header::CONTENT_TYPE, "application/vnd.api+json")
+                .header(axum::http::header::IF_MATCH, etag)
+                .body(Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let _ = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+}
+
+/// G4.5 (ADR-0010): errors carry a numeric `status` and an `instance` that
+/// identifies the request that produced them (RFC 9457).
+#[tokio::test]
+async fn errors_carry_numeric_status_and_instance() {
+    let api = TaskApi::new();
+    let (id, _etag) = api
+        .create(serde_json::json!({ "title": "Instance", "status": "PENDING" }))
+        .await;
+    let path = format!("/api/v1/tasks/{id}");
+    let response = api
+        .patch(&id, None, serde_json::json!({ "status": "COMPLETED" }))
+        .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert!(value["errors"][0]["status"].is_number());
+    assert_eq!(value["errors"][0]["status"], 400);
+    assert_eq!(value["errors"][0]["instance"], path);
 }
