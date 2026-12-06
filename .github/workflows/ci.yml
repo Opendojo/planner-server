@@ -69,6 +69,7 @@ jobs:
           files: target/coverage.lcov
           slug: Opendojo/planner-server
           fail_ci_if_error: false
+          verbose: true
 
   docs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

@@ -38,6 +38,8 @@ lives under `## Pre-release`; releasing renames the top section to
   uploads `target/coverage.lcov` to Codecov (repository secret
   `CODECOV_TOKEN`). README shows docs and coverage badges; repository URLs
   now point at `Opendojo/planner-server`.
+- Codecov upload now passes an explicit `slug` and verbose diagnostics; the
+  repository must be activated in Codecov for the badge to populate.
 
 ## [0.1.0] - 2026-12-06
 
