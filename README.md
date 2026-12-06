@@ -1,5 +1,8 @@
 # Planner Server
 
+[![docs](https://img.shields.io/badge/docs-rustdoc-blue)](https://Opendojo.github.io/planner-server/planner_server/)
+[![codecov](https://codecov.io/gh/Opendojo/planner-server/branch/main/graph/badge.svg)](https://codecov.io/gh/Opendojo/planner-server)
+
 **planner-server** is a secure, standards-first HTTP API server that stores
 **planned tasks** and exposes them to a separate front-end application.
 

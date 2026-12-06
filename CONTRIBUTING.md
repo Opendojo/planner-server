@@ -21,7 +21,7 @@ code, tests, and reviews all move the project forward.
 ## Ways to contribute
 
 1. **Report bugs and ask questions** — open an
-   [issue](https://github.com/MLOZ/planner-server/issues). Anything
+   [issue](https://github.com/Opendojo/planner-server/issues). Anything
    user-visible starts as an issue; include what you expected, what
    happened, and the smallest reproduction you have.
 2. **Improve documentation** — the README, `AGENTS.md`, the ADRs, and
@@ -51,7 +51,7 @@ external services: the default storage is an embedded DuckDB over a Parquet
 file.
 
 ```sh
-git clone https://github.com/MLOZ/planner-server
+git clone https://github.com/Opendojo/planner-server
 cd planner-server
 cargo build          # build
 cargo test           # run everything (unit + integration + contract)
@@ -139,6 +139,12 @@ check, clippy (`-D warnings`), tests, `cargo doc` build, OpenAPI drift, and
 the dependency audit. Behaviour changes without their first-written tests,
 or rule changes without their ADR + doc sync, are returned with the reason
 — this is the project's quality invariant, not a personal note.
+
+Maintainers: the workflow expects a repository secret named `CODECOV_TOKEN`
+(**Settings → Secrets and variables → Actions → New repository secret**) for
+the coverage badge. Pushes to `main` also deploy rustdoc to GitHub Pages;
+enable **Settings → Pages → Source: GitHub Actions**. Pull requests run all
+gates except the Codecov upload and the Pages deploy.
 
 Thanks, in advance, for your patience and for reading the rules first.
 

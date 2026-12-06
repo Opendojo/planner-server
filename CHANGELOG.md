@@ -34,6 +34,10 @@ lives under `## Pre-release`; releasing renames the top section to
 - Added `script/ci-local.sh` as a one-command local mirror of the CI gates,
   with `--cargo-only` for machines without the separately installed
   audit/deny/coverage CLI tools.
+- CI now publishes rustdoc to GitHub Pages from green `main` pushes and
+  uploads `target/coverage.lcov` to Codecov (repository secret
+  `CODECOV_TOKEN`). README shows docs and coverage badges; repository URLs
+  now point at `Opendojo/planner-server`.
 
 ## [0.1.0] - 2026-12-06
 
