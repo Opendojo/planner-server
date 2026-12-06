@@ -14,6 +14,29 @@ lives under `## Pre-release`; releasing renames the top section to
 
 ## Pre-release
 
+### [0.0.13] 2026-12-06 - Terminate TLS 1.3, add HSTS and shut down gracefully
+
+- `main` now terminates TLS from `PLANNER_TLS_CERT` / `PLANNER_TLS_KEY` via a
+  rustls-backed axum `Listener`. The `tls12` rustls feature is disabled, so
+  the negotiated version is TLS 1.3 only (RFC 8446); failed handshakes are
+  logged and skipped. Plaintext remains available for dev/test and for a
+  loopback proxy hop.
+- `PLANNER_EXPOSURE=direct` adds `Strict-Transport-Security: max-age=63072000`
+  to every response; `proxy` leaves HSTS to the edge. SIGTERM and SIGINT
+  trigger graceful shutdown through `axum::serve::with_graceful_shutdown`.
+- Structured stdout logging is initialized from `RUST_LOG` via
+  `tracing-subscriber` (G5c adds secret redaction). The startup banner no
+  longer prints the DSN, which may contain credentials.
+- Dependency justification (AGENTS.md §13): **rustls** is the maintained
+  TLS implementation and replaces hand-rolled socket encryption; it is built
+  with the `ring` provider and without TLS 1.2, avoiding the larger AWS-LC
+  toolchain. **tokio-rustls** adapts it to the tokio listener already in the
+  tree; **rustls-pemfile** decodes PEM instead of a hand-rolled base64 parser;
+  **tower-http** provides the standard HSTS response layer; **tracing** +
+  **tracing-subscriber** replace ad-hoc `eprintln!` diagnostics with filtered
+  structured events. No alternative runtime or HTTP server was introduced.
+- Package version: `0.0.13`; OpenAPI `info.version` follows automatically.
+
 ### [0.0.12] 2026-12-06 - Compose the server from config and serve HTTP on loopback
 
 - `TaskApiState` now has a single explicit constructor; the implicit library

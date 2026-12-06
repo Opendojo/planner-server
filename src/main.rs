@@ -14,10 +14,19 @@
 //! scope vocabulary, config validation) live in the library.
 
 use std::fs;
+use std::io::BufReader;
 use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
+
+use axum::http::{HeaderValue, header};
+use axum::serve::Listener;
+use rustls::pki_types::CertificateDer;
+use tokio::net::{TcpListener, TcpStream};
+use tokio_rustls::TlsAcceptor;
+use tower_http::set_header::SetResponseHeaderLayer;
 
 use planner_server::api::rate_limit::RateLimiter;
 use planner_server::api::router::router_with_state;
@@ -298,35 +307,145 @@ fn build_state(cfg: &PlannerConfig) -> Result<TaskApiState, String> {
     Ok(TaskApiState::with_backend(keys, limiter, build_store(cfg)?))
 }
 
-/// Serve the API over plaintext HTTP. TLS termination lands in the next
-/// hardening step; with TLS configured we refuse to start rather than expose
-/// a plaintext listener.
-async fn run_serve(cfg: PlannerConfig) -> Result<(), String> {
-    if !matches!(cfg.tls, TlsConfig::Plaintext) {
-        return Err(
-            "TLS termination is not wired yet; remove PLANNER_TLS_CERT/KEY or use dev mode"
-                .to_string(),
-        );
+/// Assemble the router, adding HSTS only when this server is the TLS edge.
+fn build_app(cfg: &PlannerConfig, state: TaskApiState) -> axum::Router {
+    let app = router_with_state(state);
+    if cfg.exposure == Exposure::Direct {
+        app.layer(SetResponseHeaderLayer::overriding(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=63072000"),
+        ))
+    } else {
+        app
     }
+}
+
+/// Load PEM material and build a TLS 1.3-only server config. Missing or
+/// malformed files produce a clean error; credentials are never logged.
+fn load_tls_config(cfg: &PlannerConfig) -> Result<Option<rustls::ServerConfig>, String> {
+    let (cert_path, key_path) = match &cfg.tls {
+        TlsConfig::Plaintext => return Ok(None),
+        TlsConfig::Certs { cert, key } => (cert, key),
+    };
+    let cert_file = fs::File::open(cert_path)
+        .map_err(|err| format!("cannot read certificate {}: {err}", cert_path.display()))?;
+    let certs = rustls_pemfile::certs(&mut BufReader::new(cert_file))
+        .collect::<Result<Vec<CertificateDer<'static>>, _>>()
+        .map_err(|err| format!("invalid certificate PEM: {err}"))?;
+    if certs.is_empty() {
+        return Err("the certificate file contains no certificates".to_string());
+    }
+    let key_file = fs::File::open(key_path)
+        .map_err(|err| format!("cannot read private key {}: {err}", key_path.display()))?;
+    let key = rustls_pemfile::private_key(&mut BufReader::new(key_file))
+        .map_err(|err| format!("invalid private key PEM: {err}"))?
+        .ok_or_else(|| "the private key file contains no key".to_string())?;
+    // The `tls12` rustls feature is deliberately disabled in Cargo.toml, so
+    // the builder's supported-version set contains TLS 1.3 only (RFC 8446).
+    let config = rustls::ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(certs, key)
+        .map_err(|err| format!("invalid certificate/key pair: {err}"))?;
+    Ok(Some(config))
+}
+
+/// A TCP listener that completes a TLS handshake before handing the stream to
+/// axum. Failed handshakes are logged and skipped; they do not kill the server.
+struct TlsListener {
+    inner: TcpListener,
+    acceptor: TlsAcceptor,
+}
+
+impl axum::serve::Listener for TlsListener {
+    type Io = tokio_rustls::server::TlsStream<TcpStream>;
+    type Addr = SocketAddr;
+
+    async fn accept(&mut self) -> (Self::Io, Self::Addr) {
+        loop {
+            let (stream, addr) = match self.inner.accept().await {
+                Ok(pair) => pair,
+                Err(err) => {
+                    tracing::warn!("accept error: {err}");
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    continue;
+                }
+            };
+            match self.acceptor.accept(stream).await {
+                Ok(stream) => return (stream, addr),
+                Err(err) => tracing::debug!("TLS handshake failed from {addr}: {err}"),
+            }
+        }
+    }
+
+    fn local_addr(&self) -> std::io::Result<SocketAddr> {
+        self.inner.local_addr()
+    }
+}
+
+/// Resolve on SIGINT (Ctrl-C) or SIGTERM so deployments can stop gracefully.
+async fn shutdown_signal() {
+    let mut terminate =
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = async {
+            match terminate.as_mut() {
+                Some(stream) => { stream.recv().await; }
+                None => std::future::pending::<()>().await,
+            }
+        } => {}
+    }
+}
+
+/// Structured stdout logging; G5c adds the secret-redaction layer.
+fn init_tracing() {
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_target(false)
+        .init();
+}
+
+/// Serve the API on the configured address, over TLS 1.3 when certs are
+/// configured and plaintext otherwise (dev/test, or loopback behind a proxy).
+async fn run_serve(cfg: PlannerConfig) -> Result<(), String> {
     let addr: SocketAddr = cfg
         .addr
         .parse()
         .map_err(|err| format!("invalid listen address {:?}: {err}", cfg.addr))?;
-    let app = router_with_state(build_state(&cfg)?);
-    let listener = tokio::net::TcpListener::bind(addr)
+    let app = build_app(&cfg, build_state(&cfg)?);
+    let listener = TcpListener::bind(addr)
         .await
         .map_err(|err| format!("cannot bind {addr}: {err}"))?;
-    println!(
-        "planner-server {} listening on http://{addr} (plaintext; dev/test only)",
-        env!("CARGO_PKG_VERSION")
-    );
-    axum::serve(listener, app)
-        .await
-        .map_err(|err| format!("server error: {err}"))
+    let shutdown = shutdown_signal();
+
+    match load_tls_config(&cfg)? {
+        Some(config) => {
+            let tls = TlsListener {
+                inner: listener,
+                acceptor: TlsAcceptor::from(Arc::new(config)),
+            };
+            let local = tls.local_addr().map_err(|err| err.to_string())?;
+            tracing::info!("listening on https://{local} (TLS 1.3 only)");
+            axum::serve(tls, app)
+                .with_graceful_shutdown(shutdown)
+                .await
+                .map_err(|err| format!("server error: {err}"))
+        }
+        None => {
+            tracing::info!("listening on http://{addr} (plaintext; dev/test only)");
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown)
+                .await
+                .map_err(|err| format!("server error: {err}"))
+        }
+    }
 }
 
 #[tokio::main]
 async fn main() {
+    init_tracing();
     let cli = match parse_args(std::env::args().skip(1)) {
         Ok(cli) => cli,
         Err(err) => {
@@ -348,10 +467,16 @@ async fn main() {
                 Exposure::Proxy => "proxy",
                 Exposure::Direct => "direct",
             };
-            eprintln!(
-                "planner-server {} — exposure={exposure}, store {:?}",
-                env!("CARGO_PKG_VERSION"),
-                cfg.dsn
+            // Never print the DSN: a Postgres URL may contain credentials.
+            let store = match cfg.dsn {
+                Dsn::DuckDb { .. } => "duckdb",
+                Dsn::Postgres { .. } => "postgres",
+            };
+            tracing::info!(
+                version = env!("CARGO_PKG_VERSION"),
+                exposure,
+                store,
+                "starting planner-server"
             );
             if let Err(err) = run_serve(cfg).await {
                 eprintln!("error: {err}");
@@ -377,7 +502,98 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::body::Body;
+    use axum::http::{Request, header};
+    use planner_server::config::{Environment, RateLimit};
     use std::os::unix::fs::PermissionsExt;
+    use tower::ServiceExt;
+
+    fn test_config(exposure: Exposure, tls: TlsConfig) -> PlannerConfig {
+        PlannerConfig {
+            env: Environment::Dev,
+            addr: "127.0.0.1:0".to_string(),
+            tls,
+            data_dir: std::path::PathBuf::from("/tmp/planner-test"),
+            keys_file: std::path::PathBuf::from("/tmp/planner-test/keys.json"),
+            dsn: Dsn::DuckDb {
+                path: std::path::PathBuf::from("tasks.parquet"),
+            },
+            exposure,
+            rate_limit: RateLimit {
+                rps: 50,
+                burst: 100,
+            },
+        }
+    }
+
+    fn test_app(cfg: &PlannerConfig) -> (axum::Router, tempfile::TempDir) {
+        let temp = tempfile::tempdir().unwrap();
+        let state = TaskApiState::with_backend(
+            KeysFile::new_empty(),
+            RateLimiter::new(50.0, 100.0),
+            Arc::new(DuckDbStore::new(&temp.path().join("tasks.parquet")).unwrap()),
+        );
+        (build_app(cfg, state), temp)
+    }
+
+    #[tokio::test]
+    async fn hsts_is_sent_only_for_direct_exposure() {
+        let direct = test_config(Exposure::Direct, TlsConfig::Plaintext);
+        let (app, _temp) = test_app(&direct);
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/healthz")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            response
+                .headers()
+                .get(header::STRICT_TRANSPORT_SECURITY)
+                .and_then(|value| value.to_str().ok()),
+            Some("max-age=63072000")
+        );
+
+        let proxy = test_config(Exposure::Proxy, TlsConfig::Plaintext);
+        let (app, _temp) = test_app(&proxy);
+        let response = app
+            .oneshot(
+                Request::builder()
+                    .uri("/healthz")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(
+            response
+                .headers()
+                .get(header::STRICT_TRANSPORT_SECURITY)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn tls_config_plaintext_needs_no_material() {
+        let cfg = test_config(Exposure::Proxy, TlsConfig::Plaintext);
+        assert!(load_tls_config(&cfg).unwrap().is_none());
+    }
+
+    #[test]
+    fn missing_tls_material_is_a_clean_error() {
+        let cfg = test_config(
+            Exposure::Proxy,
+            TlsConfig::Certs {
+                cert: std::path::PathBuf::from("/tmp/planner-test/no-cert.pem"),
+                key: std::path::PathBuf::from("/tmp/planner-test/no-key.pem"),
+            },
+        );
+        let err = load_tls_config(&cfg).unwrap_err();
+        assert!(err.contains("certificate"), "{err}");
+    }
 
     fn argv(parts: &[&str]) -> Vec<String> {
         parts.iter().map(|s| s.to_string()).collect()

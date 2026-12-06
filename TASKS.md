@@ -77,12 +77,16 @@ checked field rather than `_id`.
 
 ### Step 3 — G5b: transport + lifecycle
 
-- [ ] Add rustls / tokio-rustls / tower-http / tracing dependencies with the
-      §13 one-paragraph justifications; extend tokio features (net,
-      rt-multi-thread, signal, macros, io-util); commit `Cargo.lock`.
-- [ ] TLS 1.3 termination from `TlsConfig::Certs`; `direct` sends HSTS;
-      production exposure rules are already validated in `config/env.rs`.
-- [ ] Graceful shutdown on SIGTERM / SIGINT.
+- [x] Added rustls (ring-only, no TLS 1.2 feature → TLS 1.3 only),
+      tokio-rustls, rustls-pemfile, tower-http (`set-header`) and
+      tracing/tracing-subscriber with §13 justifications in CHANGELOG
+      `[0.0.13]`; extended tokio with `signal` and `time`; `Cargo.lock`
+      updated.
+- [x] TLS 1.3 termination from `TlsConfig::Certs` via a `Listener` wrapper;
+      `direct` exposure adds HSTS via tower-http; production exposure rules
+      remain validated in `config/env.rs`.
+- [x] Graceful shutdown on SIGTERM / SIGINT. Smoke-tested with a self-signed
+      cert: HTTPS `/healthz`/`tasks` → 200, HSTS present, SIGTERM exits cleanly.
 - ⏸ checkpoint before G5c.
 
 ### Step 4 — G5c: audit + secret redaction
