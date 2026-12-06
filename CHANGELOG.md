@@ -3,19 +3,17 @@
 All notable changes to this project are documented here. Sections follow
 `### [x.y.z] YYYY-MM-DD (HH:MM if needed) - one line synthetic title`,
 newest first, with dates taken from git history. Versions follow
-[Semantic Versioning](https://semver.org/) (2.0.0): sections before the first
-release use `0.0.x` (oldest → newest); post-release work uses a SemVer
-prerelease of the next version (e.g. `0.1.1-prerelease.1`) so it sorts after
-the released tag; a released section bears the version from `Cargo.toml`.
+[Semantic Versioning](https://semver.org/) (2.0.0). Every user-visible change
+is released in the same PR with a plain SemVer version: beta releases use
+`X.Y.Z` (no pre-release suffixes). The version in `Cargo.toml`, this file, and
+the `vX.Y.Z` git tag always match.
 
 Binding rules: [AGENTS.md §14](AGENTS.md#14-changelog) and
-[ADR-0012](docs/adr/0012-changelog-dated-sections.md). The unreleased stream
-lives under `## Pre-release`; releasing renames the top section to
-`## [X.Y.Z] - YYYY-MM-DD` and adds a fresh empty `## Pre-release`.
+[ADR-0012](docs/adr/0012-changelog-dated-sections.md).
 
-## Pre-release
+## Release [0.1.2] - 2026-12-06
 
-### [0.1.2-prerelease.1] 2026-12-06 - Document API key issuance and rotation
+### [0.1.2] 2026-12-06 - Document API key issuance and rotation
 
 - README now explains how operators issue API keys, the `read` / `write`
   scopes, how clients present them, how to list/revoke/rotate them, and why

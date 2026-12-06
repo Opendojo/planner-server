@@ -217,7 +217,7 @@ human summary is in [README §Standards](README.md#standards--compliance).
 | OAuth 2.0 security BCP | RFC 8725 | keys stored hashed (SHA-256 + pepper), constant-time compare, plaintext shown once |
 | JSON Patch / Merge Patch | RFC 6902 / RFC 7386 | **reference — not accepted in v1**: `PATCH` takes the JSON:API envelope only; other media types rejected ([ADR-0011](docs/adr/0011-standards-profile.md)) |
 | Sunset | RFC 8594 | emitted only when a version is actually deprecated; none in v1 ([ADR-0011](docs/adr/0011-standards-profile.md)) |
-| Changelog / SemVer | ADR-0012 / 2.0.0 | `CHANGELOG.md`: versioned dated sections under `## Pre-release` (`0.0.x` pre-release, released version = `Cargo.toml`); no fixed categories (rules: §14) |
+| Changelog / SemVer | ADR-0012 / 2.0.0 | `CHANGELOG.md`: dated `## Release [x.y.z]` sections (plain SemVer, version = `Cargo.toml`); no fixed categories (rules: §14) |
 
 The binding / reference status of each row is defined by
 [ADR-0011](docs/adr/0011-standards-profile.md): JSON:API-first wire contract,
@@ -332,22 +332,18 @@ revoked keys → `401`.
 
 Rules:
 
-- Every user-visible change MUST add an entry under `## Pre-release` in the
-  **same PR** that lands the change, headed by
-  `### [x.y.z] YYYY-MM-DD (HH:MM if needed) - one line synthetic title`.
-  Pre-release sections use `0.0.x` versions before the first release; after
-  a release, post-release work uses a SemVer prerelease of the next version
-  (e.g. `0.1.1-prerelease.1`) so it sorts after the released tag. A released
-  section bears the version from `Cargo.toml`. Take the date/title from
-  `git log` (or today's date for uncommitted work); do not invent an ordering
-  by category.
+- Every user-visible change is released in the **same PR**: add a
+  `## Release [X.Y.Z] - YYYY-MM-DD` section headed by
+  `### [X.Y.Z] YYYY-MM-DD (HH:MM if needed) - one line synthetic title`,
+  bump `Cargo.toml` to `X.Y.Z`, and create an annotated tag `vX.Y.Z`. There
+  are **no pre-release versions** — beta releases use plain SemVer. Take the
+  date/title from `git log` (or today's date for uncommitted work); do not
+  invent an ordering by category.
 - Bullets keep one imperative fragment per line ("Add Parquet compaction
   policy"); for significant decisions, cite the ADR ("… (ADR-0003)").
 - Never rewrite dated sections after release; never delete entries —
-  corrections get a new dated section.
-- **Releasing**: rename `## Pre-release` to `## [X.Y.Z] - YYYY-MM-DD`, add a
-  fresh empty `## Pre-release` above it, bump `Cargo.toml` to `X.Y.Z`, tag
-  `vX.Y.Z`. Pre-1.0: new features → `0.(Y+1).0`, fixes → `0.Y.(Z+1)`; a
+  corrections get a new dated release section.
+- **Versioning**: pre-1.0 new features → `0.(Y+1).0`, fixes → `0.Y.(Z+1)`; a
   breaking API change before 1.0 MUST be called out in the PR description.
 - Pure refactors / test-only / doc-internal changes need no entry — the PR
   description must say "no changelog entry (reason)".
@@ -364,7 +360,7 @@ Rules:
 - [ ] §11 security checklist applied to new / changed endpoints
 - [ ] Contract / standard changed ⇒ AGENTS.md + README + ADR updated in the
       same PR
-- [ ] `CHANGELOG.md` dated `## Pre-release` section updated per §14 — or the
+- [ ] `CHANGELOG.md` dated `## Release [x.y.z]` section added per §14 — or the
       PR says why not
 - [ ] `Cargo.lock` committed; dependency additions justified (§13)
 
@@ -399,7 +395,7 @@ order is tracked in GitHub issues, not here.
 | 20 | JSON:API error `status` member type | JSON number (RFC 9457 style) | locked — [ADR-0010](docs/adr/0010-numeric-error-status.md) |
 | 21 | Standards profile | JSON:API 1.1 + current wire practice; patch formats / Sunset deferred | locked — [ADR-0011](docs/adr/0011-standards-profile.md) |
 | 22 | PostgreSQL backend in v1 | out of scope — stub stays; DuckDB is the v1 backend | out of scope — [ADR-0019](docs/adr/0019-v1-backend-scope.md) |
-| 23 | Changelog layout | versioned dated sections (`### [x.y.z] YYYY-MM-DD …`) under `## Pre-release`, no fixed categories | locked — [ADR-0012](docs/adr/0012-changelog-dated-sections.md) |
+| 23 | Changelog layout | dated `## Release [x.y.z] - YYYY-MM-DD` sections, no fixed categories or pre-release versions | locked — [ADR-0012](docs/adr/0012-changelog-dated-sections.md) |
 | 24 | chrono unmaintained notice | keep chrono 0.4.45 for v1; ignore the INFO advisory with a review trigger | locked — [ADR-0020](docs/adr/0020-chrono-unmaintained.md) |
 
 

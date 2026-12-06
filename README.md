@@ -249,7 +249,7 @@ not Cargo dependencies.
 
 Versions follow SemVer and match `Cargo.toml`. Each release has an annotated
 git tag (`vX.Y.Z`) and a dated section in [CHANGELOG.md](CHANGELOG.md). The
-current release is **v0.1.1**; the historical build checklist is kept in
+current release is **v0.1.2**; the historical build checklist is kept in
 [`docs/history/TASKS.md`](docs/history/TASKS.md).
 
 ## License

@@ -14,9 +14,9 @@ runs every merge gate and one repeatable release ritual.
 
 Use **GitHub Actions** with jobs for fmt, clippy, tests, `cargo doc`, OpenAPI
 drift, `cargo audit`, `cargo deny`, and coverage (ADR-0015). Releases follow
-AGENTS.md §14: rename `## Pre-release` to `## [X.Y.Z] - YYYY-MM-DD`, add a
-fresh empty `## Pre-release`, bump `Cargo.toml`, tag `vX.Y.Z`; pre-1.0 new
-features increment the minor version.
+AGENTS.md §14: add a `## Release [X.Y.Z] - YYYY-MM-DD` section, bump
+`Cargo.toml`, tag `vX.Y.Z`; no pre-release versions (beta releases use plain
+SemVer), and pre-1.0 new features increment the minor version.
 
 ## Consequences
 
