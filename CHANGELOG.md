@@ -15,7 +15,13 @@ lives under `## Pre-release`; releasing renames the top section to
 
 ## Pre-release
 
-## [0.1.1] - 2026-12-06
+### [0.1.2-prerelease.1] 2026-12-06 - Document API key issuance and rotation
+
+- README now explains how operators issue API keys, the `read` / `write`
+  scopes, how clients present them, how to list/revoke/rotate them, and why
+  key values must never be stored in code, browser bundles or logs.
+
+## Release [0.1.1] - 2026-12-06
 
 ### [0.1.1] 2026-12-06 - Harden dependency policy and CI, clean up docs
 

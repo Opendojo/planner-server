@@ -46,13 +46,11 @@ install -m 0755 target/release/planner-server /usr/local/bin/planner-server
 
 ### Server setup
 
-Create the data and config directories, then generate the first API key. The
-plaintext is printed **once**; store it in your secret manager:
+Create the data and config directories. API keys are issued with the CLI —
+see [API keys](#api-keys):
 
 ```bash
 install -d -m 0700 /etc/planner /var/lib/planner
-umask 077
-planner-server keys generate --name=ci > /etc/planner/ci.key
 ```
 
 Write `/etc/planner/planner.env` (mode `0600`) for a typical reverse-proxy
@@ -116,6 +114,53 @@ curl -fsS http://127.0.0.1:8080/readyz   # {"status":"ready"}
 
 CLI: `planner-server keys generate|list|revoke --name=…`, and
 `planner-server openapi` to regenerate the contract file.
+
+## API keys
+
+Every task request needs a Bearer key. Keys are issued **on the server** by an
+operator; clients never create their own. The CLI prints the plaintext
+**once**, then stores only a peppered SHA-256 digest in `PLANNER_KEYS_FILE`
+(mode `0600`). The plaintext cannot be recovered — generate a new key if it is
+lost.
+
+Issue one key per user or client, with the narrowest scope that works:
+
+```bash
+# Backend client: reads and writes tasks (default when --scopes is omitted)
+planner-server keys generate --name=ci --scopes=read,write
+
+# Dashboard or monitor: reads only
+planner-server keys generate --name=dashboard --scopes=read
+```
+
+Copy the printed `planner_…` value into your secret manager or deployment
+secret immediately. It is the credential clients send:
+
+```bash
+curl -sS https://planner.example/api/v1/tasks \
+  -H "Authorization: Bearer $PLANNER_API_KEY"
+```
+
+| Scope | Allows |
+|---|---|
+| `read` | `GET` on tasks and the OpenAPI document |
+| `write` | `POST` / `PATCH` / `DELETE`; also implies `read` |
+
+A missing or invalid key answers `401` with
+`WWW-Authenticate: Bearer realm="planner"`; a valid key without the required
+scope answers `403`. Key **names**, never values, appear in `audit.jsonl`, so
+use descriptive names.
+
+List and revoke keys on the server:
+
+```bash
+planner-server keys list
+planner-server keys revoke --name=ci
+```
+
+Rotation is generate-new → deploy-new-secret → revoke-old. Revocation takes
+effect immediately. Never put keys in source code, browser bundles, or logs;
+a revoked key cannot be reused.
 
 ## API
 
