@@ -11,7 +11,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY src ./src
-RUN cargo build --release --locked
+# Cargo 1.100 moved build-script output to build/<crate>/<hash>/out; resolve
+# the library by name so future layout changes cannot silently copy nothing.
+RUN cargo build --release --locked \
+    && cp "$(find /app/target/release/build -type f -name libduckdb.so -print -quit)" /app/libduckdb.so
 
 FROM debian:bookworm-slim AS runtime
 
@@ -23,7 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /app/target/release/planner-server /usr/local/bin/planner-server
-COPY --from=builder /app/target/release/build/libduckdb-sys-*/out/libduckdb.so /usr/local/lib/
+COPY --from=builder /app/libduckdb.so /usr/local/lib/libduckdb.so
 RUN ldconfig
 
 RUN groupadd --system planner \

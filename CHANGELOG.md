@@ -23,6 +23,11 @@ Binding rules: [AGENTS.md §14](AGENTS.md#14-changelog) and
   fails to build after a clean rebuild on both 1.99 and 1.100.1.
 - Dropped the redundant `package.homepage` manifest field flagged by Cargo
   1.100; `repository` already carries the same URL.
+- Fixed the container build for Cargo 1.100's new build-script directory
+  layout: the DuckDB shared library is resolved by name and copied to a
+  stable path, restoring the Docker smoke test.
+- Updated GitHub Actions in both workflows to Node 24 runtimes, clearing the
+  Node 20 deprecation warning on CI and Docker runs.
 
 ## Release [0.2.0] - 2026-12-06
 
