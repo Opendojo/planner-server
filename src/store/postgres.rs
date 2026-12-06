@@ -98,3 +98,6 @@ mod tests {
         ));
     }
 }
+
+// The object-safe view for `dyn` use (backend swap point, AGENTS.md §6).
+crate::impl_dyn_task_store!(PgStore);

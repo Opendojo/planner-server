@@ -14,16 +14,13 @@ OpenAPI 3.1). Default storage: one Apache Parquet file through DuckDB,
 swappable to PostgreSQL via configuration. There is **no front-end in this
 repository**.
 
-**Current state: G4 complete** (G1–G4 done; G5 hardening pending). The pure
-domain core (G1), the configuration / API-key layer (G2), the storage layer
-(G3 — DuckDB default backend, PostgreSQL stub), and the API layer (G4 — axum
-router, Bearer auth, rate limiting, JSON:API envelope, OpenAPI 3.1 via utoipa
-5, task handlers) are implemented and tested (110 tests at G3, plus the G4 API
-layer suite; all CI gates green). Next: **G5** — server hardening (TLS
-termination, audit log, graceful shutdown, e2e; see [TASKS.md](TASKS.md)).
-The G4 follow-up items tracked in [TASKS.md](TASKS.md) — store wiring,
-ETag / `If-Match` end-to-end, `409` on illegal transitions, real OpenAPI
-paths — are being closed out on top of the green scaffold.
+**Current state: G4 nearly complete** (G1–G3 done; G4 core done — axum
+router, Bearer auth with per-method scopes, rate limiting, JSON:API envelope,
+OpenAPI 3.1 via utoipa 5, task CRUD wired through the store with ETag /
+`If-Match` and `409` on illegal transitions; 138 tests, all gates green).
+Next: the G4 OpenAPI paths / schemas follow-up, then **G5** — server
+hardening (audit log, TLS termination, graceful shutdown, secret redaction,
+e2e; see [TASKS.md](TASKS.md)).
 
 ## 2. Non-negotiables
 

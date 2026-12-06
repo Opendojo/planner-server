@@ -47,6 +47,30 @@ where
     f(store, path).await;
 }
 
+// ── trait shape (G4: `Send` futures) ─────────────────────────────────────
+
+/// Every `TaskStore` method's future must be `Send`.
+///
+/// The axum router (G4) runs these futures inside request handlers, whose
+/// `Service` bound requires `Send`; `tokio::spawn` enforces that bound at
+/// compile time. This is the regression guard for `!Send` locals (e.g. a
+/// `&dyn ToSql` parameter list) held across an `await` in a backend method.
+#[tokio::test]
+async fn all_method_futures_are_send() {
+    with_temp_dir(|s, _dir| async move {
+        let handle = tokio::spawn(async move {
+            s.ping().await.unwrap();
+            let task = s.create(&helpers::draft("spawned")).await.unwrap();
+            s.get(&task.id).await.unwrap();
+            s.list(&TaskQuery::default()).await.unwrap();
+            s.update(&task.id, 1, &TaskPatch::default()).await.unwrap();
+            s.delete(&task.id, 2).await.unwrap();
+        });
+        handle.await.unwrap();
+    })
+    .await;
+}
+
 #[cfg(test)]
 mod helpers {
     //! Shared fixtures: deterministic instant, drafts, id minting.

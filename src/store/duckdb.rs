@@ -162,49 +162,17 @@ impl DuckDbStore {
         })?;
         Ok(())
     }
-}
 
-/// Read one DuckDB row (selected by name, in [`COLUMNS`](crate::store::schema::COLUMNS)
-/// shape) into a [`Task`], validating it through [`task_from_row`].
-fn task_from_duck_row(row: &Row) -> Result<Task, StoreError> {
-    let id: Vec<u8> = row.get("id")?;
-    let id = id.as_slice().try_into().map_err(|_| StoreError::Driver {
-        detail: "id column did not hold 16 bytes".to_string(),
-    })?;
-    let row = TaskRow {
-        id,
-        title: row.get("title")?,
-        description: row.get("description")?,
-        assignee: row.get("assignee")?,
-        status: row.get("status")?,
-        substate: row.get("substate")?,
-        reason: row.get("reason")?,
-        priority: row.get("priority")?,
-        due: row.get("due")?,
-        estimated_duration: row.get("estimated_duration")?,
-        version: row.get("version")?,
-        created_at: row.get("created_at")?,
-        updated_at: row.get("updated_at")?,
-        completed_at: row.get("completed_at")?,
-    };
-    task_from_row(&row)
-}
-
-impl TaskStore for DuckDbStore {
-    async fn create(&self, draft: &TaskDraft) -> Result<Task, StoreError> {
-        let task = Task::from_draft(draft)?;
-        let conn = self.conn.lock().await;
-        self.sync_row(&conn, &task)?;
-        self.rewrite(&conn)?;
-        Ok(task)
-    }
-
-    async fn get(&self, id: &TaskId) -> Result<Option<Task>, StoreError> {
-        let conn = self.conn.lock().await;
-        self.read_task_by_id(&conn, id)
-    }
-
-    async fn list(&self, query: &TaskQuery) -> Result<TaskPage, StoreError> {
+    /// Row work for [`TaskStore::list`] — pagination clamp, filters, the
+    /// ordered page, and the total.
+    ///
+    /// Synchronous by design: the `&dyn ToSql` parameter lists are `!Send`
+    /// (a `dyn` trait object without `+ Sync`), and an async `fn` future
+    /// holding them across the `lock().await` yield would be `!Send` too —
+    /// unusable inside the axum router's `Send`-bound request futures (G4).
+    /// Running the work under the connection guard, in this sync helper, is
+    /// what keeps [`TaskStore::list`] `Send`.
+    fn list_locked(&self, conn: &Connection, query: &TaskQuery) -> Result<TaskPage, StoreError> {
         // Pagination: values arrive as `u32` (the API layer applies the
         // defaults); this backend clamps defensively, per the `backend`
         // contract — `page 0` becomes `1`, size stays within
@@ -237,8 +205,6 @@ impl TaskStore for DuckDbStore {
                 param
             })
             .collect();
-
-        let conn = self.conn.lock().await;
 
         let total: i64 = {
             let mut stmt = conn
@@ -286,6 +252,56 @@ impl TaskStore for DuckDbStore {
             items,
             total: total as u64,
         })
+    }
+}
+
+/// Read one DuckDB row (selected by name, in [`COLUMNS`](crate::store::schema::COLUMNS)
+/// shape) into a [`Task`], validating it through [`task_from_row`].
+fn task_from_duck_row(row: &Row) -> Result<Task, StoreError> {
+    let id: Vec<u8> = row.get("id")?;
+    let id = id.as_slice().try_into().map_err(|_| StoreError::Driver {
+        detail: "id column did not hold 16 bytes".to_string(),
+    })?;
+    let row = TaskRow {
+        id,
+        title: row.get("title")?,
+        description: row.get("description")?,
+        assignee: row.get("assignee")?,
+        status: row.get("status")?,
+        substate: row.get("substate")?,
+        reason: row.get("reason")?,
+        priority: row.get("priority")?,
+        due: row.get("due")?,
+        estimated_duration: row.get("estimated_duration")?,
+        version: row.get("version")?,
+        created_at: row.get("created_at")?,
+        updated_at: row.get("updated_at")?,
+        completed_at: row.get("completed_at")?,
+    };
+    task_from_row(&row)
+}
+
+impl TaskStore for DuckDbStore {
+    async fn create(&self, draft: &TaskDraft) -> Result<Task, StoreError> {
+        let task = Task::from_draft(draft)?;
+        let conn = self.conn.lock().await;
+        self.sync_row(&conn, &task)?;
+        self.rewrite(&conn)?;
+        Ok(task)
+    }
+
+    async fn get(&self, id: &TaskId) -> Result<Option<Task>, StoreError> {
+        let conn = self.conn.lock().await;
+        self.read_task_by_id(&conn, id)
+    }
+
+    async fn list(&self, query: &TaskQuery) -> Result<TaskPage, StoreError> {
+        // Serialize on the single connection. The row work itself runs in
+        // the synchronous `list_locked` so that this future stays `Send` —
+        // a required bound for the axum handler futures that call us (G4),
+        // enforced by `tests/backend_contract.rs::all_method_futures_are_send`.
+        let conn = self.conn.lock().await;
+        self.list_locked(&conn, query)
     }
 
     async fn update(
@@ -402,3 +418,6 @@ mod tests {
         );
     }
 }
+
+// The object-safe view for `dyn` use (backend swap point, AGENTS.md §6).
+crate::impl_dyn_task_store!(DuckDbStore);

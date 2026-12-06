@@ -3,14 +3,16 @@
 **planner-server** is a secure, standards-first HTTP API server that stores
 **planned tasks** and exposes them to a separate front-end application.
 
-> **Status: G4 complete** (G1–G4 done; G5 hardening pending). The project
+> **Status: G4 nearly complete** (G1–G3 done; G4 core done). The project
 > documentation, the package scaffold, the pure domain core (task model,
 > status vocabulary, transitions, validation, UUIDv7 IDs, RFC 3339 times),
 > the configuration / API-key layer, the storage layer (DuckDB + Parquet
 > default backend, PostgreSQL stub), and the API layer (axum router, Bearer
-> auth, rate limiting, JSON:API envelope, OpenAPI 3.1) are implemented and
-> tested (110 tests at G3, plus the G4 API-layer suite; see
-> [TASKS.md](TASKS.md) for the remaining G4 follow-ups). Everything is built
+> auth with per-method scopes, rate limiting, JSON:API envelope, OpenAPI 3.1,
+> task CRUD wired to the store with ETag / `If-Match` and `409` on illegal
+> transitions) are implemented and tested (138 tests; the OpenAPI paths /
+> schemas follow-up is the only open G4 item; G5 hardening is next).
+> Everything is built
 > **test-first**, following the structure and binding rules in
 > [AGENTS.md](AGENTS.md); the build plan lives in [TASKS.md](TASKS.md).
 > Sections marked `TODO` are the remaining decisions for the maintainer to

@@ -23,7 +23,7 @@ use crate::api::state::TaskApiState;
 use crate::domain::error::DomainError;
 use crate::domain::status::TaskStatus;
 use crate::domain::{Task, TaskDraft, TaskId, TaskPatch};
-use crate::store::backend::{MAX_PAGE_SIZE, TaskPage, TaskQuery, TaskSort, TaskStore};
+use crate::store::backend::{MAX_PAGE_SIZE, TaskQuery, TaskSort};
 use crate::store::error::StoreError;
 
 /// The only task resource type accepted by the envelopes (JSON:API `type`).
@@ -174,12 +174,12 @@ pub async fn create_task(
     if req.data.r#type != TASK_TYPE {
         return Err(ApiError::BadRequest);
     }
-    let draft = TaskDraft {
-        title: req.data.attributes.title.clone(),
-        ..TaskDraft::default()
-    };
+    // The `attributes` member maps one-to-one onto the draft (AGENTS.md §7):
+    // every client-supplied field reaches the domain — `title` is required,
+    // the rest are filled by the server with defaults when absent.
+    let draft = req.data.attributes;
     let task = state.store.create(&draft).await.map_err(api_error)?;
-    let body = jsonapi::task_resource(&task);
+    let body = jsonapi::resource_envelope(&task);
     let mut response = (StatusCode::CREATED, Json(body)).into_response();
     response = with_headers(response, header::LOCATION, &task_self_link(&task))?;
     response = with_headers(response, header::ETAG, &task_etag(&task))?;
@@ -188,7 +188,7 @@ pub async fn create_task(
 
 /// List tasks: `GET /api/v1/tasks` → `200` + a JSON:API collection envelope.
 pub async fn list_task(
-    State(_state): State<TaskApiState>,
+    State(task_state): State<TaskApiState>,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
     let task_list_query = TaskListQuery::parse(query.as_deref())?;
@@ -199,10 +199,11 @@ pub async fn list_task(
         page_size: task_list_query.page_size,
         sort: task_list_query.sort,
     };
-    let task_page = TaskPage {
-        items: Vec::new(),
-        total: 0,
-    };
+    let task_page = task_state
+        .store
+        .list(&task_query)
+        .await
+        .map_err(api_error)?;
     let response = (
         StatusCode::OK,
         Json(jsonapi::task_collection(
@@ -228,7 +229,7 @@ pub async fn get_task(
         .await
         .map_err(api_error)?
         .ok_or(ApiError::NotFound)?;
-    let body = jsonapi::task_resource(&task);
+    let body = jsonapi::resource_envelope(&task);
     let mut response = (StatusCode::OK, Json(body)).into_response();
     response = with_headers(response, header::ETAG, &task_etag(&task))?;
     Ok(response)
@@ -275,7 +276,7 @@ pub async fn update_task(
         .update(&task_id, task.version, &patch)
         .await
         .map_err(api_error)?;
-    let body = jsonapi::task_resource(&task);
+    let body = jsonapi::resource_envelope(&task);
     let mut response = (StatusCode::OK, Json(body)).into_response();
     response = with_headers(response, header::ETAG, &task_etag(&task))?;
     Ok(response)

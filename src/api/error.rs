@@ -12,6 +12,8 @@ use super::jsonapi::error_body;
 pub enum ApiError {
     /// `401` — missing or invalid Bearer key.
     Unauthorized,
+    /// `403` — the key is valid but lacks the scope for this method.
+    Forbidden,
     /// `400` — invalid request body or missing required header.
     BadRequest,
     /// `404` — the requested resource was not found.
@@ -33,6 +35,7 @@ impl ApiError {
     pub fn status(&self) -> StatusCode {
         match self {
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::Forbidden => StatusCode::FORBIDDEN,
             Self::BadRequest => StatusCode::BAD_REQUEST,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::Conflict => StatusCode::CONFLICT,
@@ -47,6 +50,7 @@ impl ApiError {
     pub fn type_name(&self) -> &'static str {
         match self {
             Self::Unauthorized => "unauthorized",
+            Self::Forbidden => "forbidden",
             Self::BadRequest => "bad-request",
             Self::NotFound => "not-found",
             Self::Conflict => "conflict",
@@ -61,6 +65,7 @@ impl ApiError {
     pub fn title(&self) -> &'static str {
         match self {
             Self::Unauthorized => "Unauthorized",
+            Self::Forbidden => "Forbidden",
             Self::BadRequest => "Bad Request",
             Self::NotFound => "Not Found",
             Self::Conflict => "Conflict",
@@ -75,6 +80,7 @@ impl ApiError {
     pub fn detail(&self) -> &'static str {
         match self {
             Self::Unauthorized => "Missing or invalid Bearer key",
+            Self::Forbidden => "This API key lacks the required scope for this method",
             Self::BadRequest => "Request is invalid or malformed",
             Self::NotFound => "The requested task was not found",
             Self::Conflict => "Illegal status transition",
@@ -107,6 +113,13 @@ mod tests {
     fn unauthorized_maps_to_401() {
         assert_eq!(ApiError::Unauthorized.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(ApiError::Unauthorized.type_name(), "unauthorized");
+    }
+
+    #[test]
+    fn forbidden_maps_to_403() {
+        assert_eq!(ApiError::Forbidden.status(), StatusCode::FORBIDDEN);
+        assert_eq!(ApiError::Forbidden.type_name(), "forbidden");
+        assert_eq!(ApiError::Forbidden.title(), "Forbidden");
     }
 
     #[test]

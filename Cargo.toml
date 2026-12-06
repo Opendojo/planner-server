@@ -36,9 +36,13 @@ utoipa = { version = "5", features = ["axum_extras", "yaml"] }
 
 # TODO (G3+): rustls, tower-http, tracing, …
 
-# `async fn` in the `TaskStore` trait is mandated by AGENTS.md §6; the
-# returned futures are only polled inside this server (no `Send` requirement
-# from external consumers), so the lint's warning does not apply.
+# AGENTS.md §6 mandates `async fn` for the `TaskStore` trait. rustc's
+# `async_fn_in_trait` future-compat lint fires on the trait declaration
+# regardless; every implementation's future is `Send` (notably, the duckdb
+# backend keeps its `!Send` `&dyn ToSql` parameter lists in the synchronous
+# `list_locked` helper, out of the async bodies) — which is exactly what the
+# axum `Service` bound requires, and which
+# `tests/backend_contract.rs::all_method_futures_are_send` enforces.
 [lints.rust]
 async_fn_in_trait = "allow"
 

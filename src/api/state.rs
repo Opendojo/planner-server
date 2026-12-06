@@ -9,16 +9,31 @@ use std::sync::Arc;
 use crate::api::rate_limit::RateLimiter;
 use crate::config::keys::KeysFile;
 use crate::store::duckdb::DuckDbStore;
+use crate::store::dyn_store::DynTaskStore;
 
 /// Per-request state for the task API routes (G4).
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct TaskApiState {
     /// API-key store consulted by the Bearer auth middleware.
     pub keys: KeysFile,
     /// Token-bucket limiter consulted by the rate-limit middleware.
     pub limiter: RateLimiter,
-    /// Storage backend behind the task CRUD handlers.
-    pub store: Arc<DuckDbStore>,
+    /// Storage backend behind the task CRUD handlers. The object-safe view
+    /// ([`DynTaskStore`]) is the backend swap point (AGENTS.md §6): the DSN
+    /// scheme picks the concrete implementation at composition time in
+    /// `main` — `async fn` in a trait is not `dyn`-compatible, hence the
+    /// adapter.
+    pub store: Arc<dyn DynTaskStore>,
+}
+
+impl std::fmt::Debug for TaskApiState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TaskApiState")
+            .field("keys", &self.keys.keys.len())
+            .field("limiter", &self.limiter)
+            .field("store", &"<TaskStore>")
+            .finish()
+    }
 }
 
 impl TaskApiState {
@@ -38,10 +53,14 @@ impl TaskApiState {
     }
 
     /// Build the state from an explicit key store, token bucket and backend —
-    /// the composition root in `main` fills this from the configuration
+    /// the composition root in `main` fills these from the configuration
     /// (AGENTS.md §6: backends are selected at composition time, never in the
     /// `api` module).
-    pub fn with_backend(keys: KeysFile, limiter: RateLimiter, store: Arc<DuckDbStore>) -> Self {
+    pub fn with_backend(
+        keys: KeysFile,
+        limiter: RateLimiter,
+        store: Arc<dyn DynTaskStore>,
+    ) -> Self {
         Self {
             keys,
             limiter,

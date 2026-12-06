@@ -22,28 +22,38 @@ pub fn error_body(status: u16, type_name: &str, title: &str, detail: &str) -> Va
     })
 }
 
-/// The task resource object: the JSON:API envelope (`data` member) for a
-/// single task — `{ "data": { "type": …, "id": …, "attributes": … } }`.
+/// The task resource object — the bare JSON:API resource member for a single
+/// task: `{ "type": …, "id": …, "attributes": … }`.
+///
+/// Single-task responses wrap it in the top-level `data` member via
+/// [`resource_envelope`]; collections place bare objects directly in the
+/// `data` array via [`task_collection`].
 pub fn task_resource(task: &Task) -> Value {
     serde_json::json!({
-        "data": {
-            "type": "tasks",
-            "id": task.id.as_uuid().to_string(),
-            "attributes": {
-                "title": task.title,
-                "description": task.description,
-                "assignee": task.assignee,
-                "status": task.status.as_token(),
-                "substate": task.substate.as_token(),
-                "reason": task.reason,
-                "priority": task.priority,
-                "due": task.due.map(|due| to_rfc3339_z(due.0)),
-                "estimated_duration": task.estimated_duration,
-                "created_at": to_rfc3339_z(task.created_at.0),
-                "updated_at": to_rfc3339_z(task.updated_at.0),
-                "completed_at": task.completed_at.map(|c| to_rfc3339_z(c.0)),
-            },
+        "type": "tasks",
+        "id": task.id.as_uuid().to_string(),
+        "attributes": {
+            "title": task.title,
+            "description": task.description,
+            "assignee": task.assignee,
+            "status": task.status.as_token(),
+            "substate": task.substate.as_token(),
+            "reason": task.reason,
+            "priority": task.priority,
+            "due": task.due.map(|due| to_rfc3339_z(due.0)),
+            "estimated_duration": task.estimated_duration,
+            "created_at": to_rfc3339_z(task.created_at.0),
+            "updated_at": to_rfc3339_z(task.updated_at.0),
+            "completed_at": task.completed_at.map(|c| to_rfc3339_z(c.0)),
         },
+    })
+}
+
+/// The JSON:API response envelope for a single task:
+/// `{ "data": <resource> }` around the [`task_resource`] object.
+pub fn resource_envelope(task: &Task) -> Value {
+    serde_json::json!({
+        "data": task_resource(task),
     })
 }
 

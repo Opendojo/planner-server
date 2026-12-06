@@ -112,16 +112,22 @@ defaults. Closed: #5 scopes (locked in G2) and #6 OpenAPI (utoipa 5 / 3.1 —
 - [x] `api/handlers/{tasks,health}.rs` — CRUD + ETag/`If-Match`
 - [x] `api/openapi.rs` + `openapi/planner.openapi.yaml` (drift check)
 - [x] gates green; CHANGELOG
-- [ ] store wiring: task CRUD handlers dispatch through
+- [x] store wiring: task CRUD handlers dispatch through
       `TaskApiState.store` (list / create / get / patch / delete); the
-      `list_task` scaffold returning an empty page is the first RED step
-- [ ] ETag / `If-Match` end-to-end: single-task `GET` carries `ETag`; `PATCH` /
+      `list_task` scaffold returning an empty page was the first RED step
+- [x] ETag / `If-Match` end-to-end: single-task `GET` carries `ETag`; `PATCH` /
       `DELETE` require `If-Match` (absent → `400`, mismatch → `412`) and map
       `StoreError::VersionConflict` → `412`
-- [ ] `409` on an illegal status transition (domain `DomainError` → API `409`)
+- [x] `409` on an illegal status transition (domain `DomainError` → API `409`)
 - [ ] OpenAPI document: populate `paths` / `schemas` beyond the scaffold so
       the drift check compares a real contract
+- [x] scope enforcement: `read` keys rejected on mutations with `403`;
+      `write` keys retain read (ADR-0005)
 - ⏸ checkpoint (asks: #8 / #12 defaults? — gate G5)
+
+**G4 core done (2026-12-06).** 138 tests (91 lib + 7 bin + 11 api + 29
+contract); all gates green. The OpenAPI paths / schemas follow-up stays open;
+G5 starts in the next commit.
 
 ## G5 — Server hardening
 

@@ -5,11 +5,18 @@
 //! and assert the wire-level facts (media types, status codes, JSON bodies) the
 //! JSON:API / OpenAPI contract requires.
 
+use std::sync::Arc;
+
+use axum::Router;
 use axum::body::Body;
 use axum::body::to_bytes;
 use axum::http::Request;
 use axum::http::StatusCode;
-use planner_server::api::router::{HEALTHZ_PATH, READYZ_PATH, router};
+use planner_server::api::rate_limit::RateLimiter;
+use planner_server::api::router::{HEALTHZ_PATH, READYZ_PATH, router, router_with_state};
+use planner_server::api::state::TaskApiState;
+use planner_server::config::keys::{KeysFile, Scope};
+use planner_server::store::duckdb::DuckDbStore;
 use serde_json::Value;
 use tower::ServiceExt;
 
@@ -118,4 +125,487 @@ async fn task_list_requires_bearer_key() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    // AGENTS.md §9 / RFC 6750: 401s carry the Bearer challenge.
+    let challenge = response
+        .headers()
+        .get(axum::http::header::WWW_AUTHENTICATE)
+        .and_then(|value| value.to_str().ok());
+    assert_eq!(challenge, Some("Bearer realm=\"planner\""));
+}
+
+#[tokio::test]
+async fn task_list_returns_the_created_task() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut keys = KeysFile::new_empty();
+    let plaintext = KeysFile::generate_plaintext();
+    keys.add(
+        "ci",
+        vec![Scope::Write],
+        "2026-12-04T00:00:00Z".to_string(),
+        &plaintext,
+    )
+    .unwrap();
+
+    let state = TaskApiState::with_backend(
+        keys,
+        RateLimiter::new(50.0, 100.0),
+        Arc::new(DuckDbStore::new(&temp.path().join("tasks.parquet")).unwrap()),
+    );
+    let app = router_with_state(state);
+
+    let create_body = serde_json::json!({
+        "data": { "type": "tasks", "attributes": { "title": "Write the report" } }
+    });
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/tasks")
+                .method("POST")
+                .header(
+                    axum::http::header::AUTHORIZATION,
+                    format!("Bearer {plaintext}"),
+                )
+                .header(axum::http::header::CONTENT_TYPE, "application/json")
+                .body(Body::from(create_body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/tasks")
+                .method("GET")
+                .header(
+                    axum::http::header::AUTHORIZATION,
+                    format!("Bearer {plaintext}"),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let content_type = response
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    assert_eq!(content_type, "application/json");
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["meta"]["total"], 1);
+    let data = value["data"].as_array().expect("the data array");
+    assert_eq!(data.len(), 1);
+    assert_eq!(
+        data[0]["attributes"]["title"].as_str().expect("the title"),
+        "Write the report"
+    );
+}
+
+#[tokio::test]
+async fn scope_is_enforced_per_method() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut keys = KeysFile::new_empty();
+    let read_key = KeysFile::generate_plaintext();
+    let write_key = KeysFile::generate_plaintext();
+    keys.add(
+        "reader",
+        vec![Scope::Read],
+        "2026-12-04T00:00:00Z".to_string(),
+        &read_key,
+    )
+    .unwrap();
+    keys.add(
+        "writer",
+        vec![Scope::Write],
+        "2026-12-04T00:00:00Z".to_string(),
+        &write_key,
+    )
+    .unwrap();
+
+    let state = TaskApiState::with_backend(
+        keys,
+        RateLimiter::new(50.0, 100.0),
+        Arc::new(DuckDbStore::new(&temp.path().join("tasks.parquet")).unwrap()),
+    );
+    let app = router_with_state(state);
+
+    let create_body =
+        serde_json::json!({ "data": { "type": "tasks", "attributes": { "title": "Scoped" } } });
+
+    // A read-only key can list (`read` is all a GET needs, ADR-0005).
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/tasks")
+                .method("GET")
+                .header(
+                    axum::http::header::AUTHORIZATION,
+                    format!("Bearer {read_key}"),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // … but cannot create (`write` is required) → 403.
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/tasks")
+                .method("POST")
+                .header(
+                    axum::http::header::AUTHORIZATION,
+                    format!("Bearer {read_key}"),
+                )
+                .header(axum::http::header::CONTENT_TYPE, "application/json")
+                .body(Body::from(create_body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    // A write-only key mutates (201) …
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/tasks")
+                .method("POST")
+                .header(
+                    axum::http::header::AUTHORIZATION,
+                    format!("Bearer {write_key}"),
+                )
+                .header(axum::http::header::CONTENT_TYPE, "application/json")
+                .body(Body::from(create_body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+
+    // … and is implicitly granted `read` (ADR-0005).
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/tasks")
+                .method("GET")
+                .header(
+                    axum::http::header::AUTHORIZATION,
+                    format!("Bearer {write_key}"),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+/// A ready task API: the full router over a scratch backend plus one
+/// `write` key. Holds the tempdir for the duration of the test.
+struct TaskApi {
+    app: Router<()>,
+    key: String,
+    _temp: tempfile::TempDir,
+}
+
+impl TaskApi {
+    /// Build the router with a single write-capable key over a fresh store.
+    fn new() -> Self {
+        let temp = tempfile::tempdir().unwrap();
+        let mut keys = KeysFile::new_empty();
+        let key = KeysFile::generate_plaintext();
+        keys.add(
+            "ci",
+            vec![Scope::Write],
+            "2026-12-04T00:00:00Z".to_string(),
+            &key,
+        )
+        .unwrap();
+        let state = TaskApiState::with_backend(
+            keys,
+            RateLimiter::new(50.0, 100.0),
+            Arc::new(DuckDbStore::new(&temp.path().join("tasks.parquet")).unwrap()),
+        );
+        Self {
+            app: router_with_state(state),
+            key,
+            _temp: temp,
+        }
+    }
+
+    /// The Bearer value for this API's key.
+    fn authorization(&self) -> axum::http::header::HeaderValue {
+        axum::http::header::HeaderValue::from_str(&format!("Bearer {}", self.key)).unwrap()
+    }
+
+    /// Create a task through the wire; returns `(id, etag)` of the response.
+    /// Panics with the response body when the server did not answer `201`.
+    async fn create(&self, attributes: Value) -> (String, String) {
+        let body = serde_json::json!({ "data": { "type": "tasks", "attributes": attributes } });
+        let response = self
+            .app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/tasks")
+                    .method("POST")
+                    .header(axum::http::header::AUTHORIZATION, self.authorization())
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::CREATED,
+            "create must succeed: {}",
+            std::str::from_utf8(&to_bytes(response.into_body(), usize::MAX).await.unwrap())
+                .unwrap()
+                .escape_debug()
+        );
+        let etag = response
+            .headers()
+            .get(axum::http::header::ETAG)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: Value = serde_json::from_slice(&bytes).unwrap();
+        let id = value["data"]["id"]
+            .as_str()
+            .expect("the task id")
+            .to_string();
+        (id, etag)
+    }
+
+    /// Get one task by id.
+    async fn get(&self, id: &str) -> axum::response::Response {
+        self.app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/api/v1/tasks/{id}"))
+                    .method("GET")
+                    .header(axum::http::header::AUTHORIZATION, self.authorization())
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    /// Patch one task; `if_match` of `None` omits the header entirely.
+    async fn patch(
+        &self,
+        id: &str,
+        if_match: Option<&str>,
+        attributes: Value,
+    ) -> axum::response::Response {
+        let mut builder = Request::builder()
+            .uri(format!("/api/v1/tasks/{id}"))
+            .method("PATCH")
+            .header(axum::http::header::AUTHORIZATION, self.authorization())
+            .header(axum::http::header::CONTENT_TYPE, "application/json");
+        if let Some(if_match) = if_match {
+            builder = builder.header(axum::http::header::IF_MATCH, if_match);
+        }
+        let body = serde_json::json!({
+            "data": { "type": "tasks", "id": id, "attributes": attributes }
+        });
+        self.app
+            .clone()
+            .oneshot(builder.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap()
+    }
+
+    /// Delete one task; `if_match` of `None` omits the header entirely.
+    async fn delete(&self, id: &str, if_match: Option<&str>) -> axum::response::Response {
+        let mut builder = Request::builder()
+            .uri(format!("/api/v1/tasks/{id}"))
+            .method("DELETE")
+            .header(axum::http::header::AUTHORIZATION, self.authorization());
+        if let Some(if_match) = if_match {
+            builder = builder.header(axum::http::header::IF_MATCH, if_match);
+        }
+        self.app
+            .clone()
+            .oneshot(builder.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+}
+
+/// G4: a single-task `GET` carries the `ETag` derived from the task version
+/// (AGENTS.md §8), and the body is the JSON:API resource for that task.
+#[tokio::test]
+async fn single_get_carries_etag() {
+    let api = TaskApi::new();
+    let (id, _created_etag) = api
+        .create(serde_json::json!({ "title": "Fetchable" }))
+        .await;
+
+    let response = api.get(&id).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let etag = response
+        .headers()
+        .get(axum::http::header::ETAG)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    assert_eq!(etag, "\"v1\"", "a fresh task is at version 1");
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["data"]["id"], id);
+    assert_eq!(value["data"]["attributes"]["title"], "Fetchable");
+}
+
+/// G4: `PATCH` without `If-Match` is a `400` (the header is required, not
+/// merely checked); a stale `If-Match` is a `412`; a matching one succeeds
+/// and returns the next version (AGENTS.md §8).
+#[tokio::test]
+async fn patch_requires_if_match() {
+    let api = TaskApi::new();
+    let (id, etag) = api
+        .create(serde_json::json!({ "title": "Conditional" }))
+        .await;
+
+    // Absent `If-Match` → `400` (the client asserted no version at all).
+    let response = api
+        .patch(&id, None, serde_json::json!({ "title": "Nope" }))
+        .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let _ = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+
+    // A stale version → `412`.
+    let response = api
+        .patch(&id, Some("\"v99\""), serde_json::json!({ "title": "Nope" }))
+        .await;
+    assert_eq!(response.status(), StatusCode::PRECONDITION_FAILED);
+    let _ = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+
+    // The matching version → `200` + the next `ETag`.
+    let response = api
+        .patch(&id, Some(&etag), serde_json::json!({ "title": "Patched" }))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let next = response
+        .headers()
+        .get(axum::http::header::ETAG)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    assert_eq!(next, "\"v2\"", "a mutation bumps the version");
+    let _ = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+}
+
+/// G4: `DELETE` without `If-Match` is a `400`; a stale `If-Match` is a
+/// `412`; a matching one removes the task (`204`, and it is gone afterwards).
+#[tokio::test]
+async fn delete_requires_if_match() {
+    let api = TaskApi::new();
+    let (id, etag) = api
+        .create(serde_json::json!({ "title": "Deletable" }))
+        .await;
+
+    let response = api.delete(&id, None).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let _ = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+
+    let response = api.delete(&id, Some("\"v42\"")).await;
+    assert_eq!(response.status(), StatusCode::PRECONDITION_FAILED);
+    let _ = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+
+    let response = api.delete(&id, Some(&etag)).await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let _ = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+
+    let response = api.get(&id).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    let _ = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+}
+
+/// G4: a status change that is not an edge of the domain transition graph
+/// (AGENTS.md §7) answers `409` with the typed JSON:API error — the task is
+/// left untouched.
+#[tokio::test]
+async fn illegal_status_transition_is_conflict() {
+    let api = TaskApi::new();
+    // PENDING → COMPLETED skips NEEDS-ACTION / IN-PROCESS → illegal.
+    let (id, etag) = api
+        .create(serde_json::json!({ "title": "Illegal", "status": "PENDING" }))
+        .await;
+
+    let response = api
+        .patch(
+            &id,
+            Some(&etag),
+            serde_json::json!({ "status": "COMPLETED" }),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["errors"][0]["status"], 409);
+    assert!(
+        value["errors"][0]["type"]
+            .as_str()
+            .is_some_and(|t| t.ends_with("/conflict")),
+        "the typed error URI: {}",
+        value["errors"][0]["type"]
+    );
+
+    // The task still holds its old status.
+    let response = api.get(&id).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["data"]["attributes"]["status"], "PENDING");
+}
+
+/// G4: a create passes **every** draft attribute through to the store — the
+/// JSON:API `attributes` member maps one-to-one onto the task (a client that
+/// sends `description` must get it back, not a silent default).
+#[tokio::test]
+async fn create_round_trips_all_attributes() {
+    let api = TaskApi::new();
+    let (id, _) = api
+        .create(serde_json::json!({
+            "title": "Fully specified",
+            "description": "The long form",
+            "assignee": "R. Example",
+            "status": "NEEDS-ACTION",
+            "substate": "SUSPENDED",
+            "reason": "waiting on vendor",
+            "priority": 2,
+            "due": "2027-01-02T03:04:05Z",
+            "estimated_duration": "PT30M",
+        }))
+        .await;
+
+    let response = api.get(&id).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let attributes = serde_json::from_slice::<Value>(&bytes).unwrap()["data"]["attributes"].clone();
+    assert_eq!(attributes["title"], "Fully specified");
+    assert_eq!(attributes["description"], "The long form");
+    assert_eq!(attributes["assignee"], "R. Example");
+    assert_eq!(attributes["status"], "NEEDS-ACTION");
+    assert_eq!(attributes["substate"], "SUSPENDED");
+    assert_eq!(attributes["reason"], "waiting on vendor");
+    assert_eq!(attributes["priority"], 2);
+    assert_eq!(attributes["due"], "2027-01-02T03:04:05Z");
+    assert_eq!(attributes["estimated_duration"], "PT30M");
 }
