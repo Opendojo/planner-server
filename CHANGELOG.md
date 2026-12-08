@@ -25,6 +25,8 @@ Binding rules: [AGENTS.md §14](AGENTS.md#14-changelog) and
   still work, so this is not a breaking change.
 - Extended unit, backend-contract and wire-level tests for every operator,
   boundary and null case; regenerated the OpenAPI contract.
+- Bumped `serde_json` to 1.0.157 to clear RUSTSEC-2026-0649/0650/0659
+  (malformed-input handling); no code changes were needed.
 
 ## Release [0.2.1] - 2026-12-06
 
