@@ -168,7 +168,9 @@ pub async fn create_task(
 /// `filter[field][gte]` / `[lt]` (half-open, on timestamps, `priority` and
 /// `version`), and `filter[field][none]=true` on nullable fields. Filters
 /// combine with AND; `sort` is a comma-separated field list with `-` for
-/// descending. `status` and `assignee` remain supported aliases.
+/// descending. `filter[text-field][contains]` does a case-insensitive
+/// substring match and `q` is an offline multi-term search with relevance
+/// ordering (`sort=score`). `status` and `assignee` remain supported aliases.
 #[utoipa::path(
     get,
     path = "/api/v1/tasks",
@@ -176,6 +178,12 @@ pub async fn create_task(
     params(
         ("status" = Option<String>, Query, description = "Legacy alias for filter[status]"),
         ("assignee" = Option<String>, Query, description = "Legacy alias for filter[assignee]"),
+        ("q" = Option<String>, Query, description = "Offline token search; every token must match a text field"),
+        ("filter[title][contains]" = Option<String>, Query, description = "Case-insensitive substring in the title"),
+        ("filter[description][contains]" = Option<String>, Query, description = "Case-insensitive substring in the description"),
+        ("filter[assignee][contains]" = Option<String>, Query, description = "Case-insensitive substring in the assignee"),
+        ("filter[reason][contains]" = Option<String>, Query, description = "Case-insensitive substring in the reason"),
+        ("filter[estimated_duration][contains]" = Option<String>, Query, description = "Case-insensitive substring in the duration"),
         ("filter[status]" = Option<String>, Query, description = "Exact status token (case-insensitive)"),
         ("filter[status][in]" = Option<String>, Query, description = "Comma-separated status tokens (OR)"),
         ("filter[assignee]" = Option<String>, Query, description = "Exact assignee"),
@@ -184,7 +192,7 @@ pub async fn create_task(
         ("filter[due][none]" = Option<bool>, Query, description = "true = tasks without a due date"),
         ("filter[priority][gte]" = Option<u8>, Query, description = "Inclusive priority lower bound"),
         ("filter[priority][lt]" = Option<u8>, Query, description = "Exclusive priority upper bound"),
-        ("sort" = Option<String>, Query, description = "Comma-separated fields, '-' for descending"),
+        ("sort" = Option<String>, Query, description = "Comma-separated fields, '-' for descending; 'score' only with q"),
         ("page[number]" = Option<u32>, Query, description = "1-based page number"),
         ("page[size]" = Option<u32>, Query, description = "Page size (clamped)")
     ),

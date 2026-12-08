@@ -22,6 +22,7 @@ use crate::store::error::StoreError;
 use crate::store::filter::FilterOp;
 use crate::store::mapping::{TaskRow, id_bytes, row_from_task, task_from_row};
 use crate::store::schema::{self, Dialect};
+use crate::store::search::TEXT_COLUMNS;
 
 /// A [`TaskStore`] backed by DuckDB over a single parquet file (ADR-0007).
 ///
@@ -209,6 +210,10 @@ impl DuckDbStore {
                         filter_values.extend(values.iter().cloned());
                     }
                 }
+                FilterOp::Contains(term) => {
+                    where_clause.push_str(&format!("strpos(lower({column}), lower(?)) > 0"));
+                    filter_values.push(term.clone());
+                }
                 FilterOp::Gte(value) => {
                     where_clause.push_str(column);
                     where_clause.push_str(" >= ?");
@@ -225,7 +230,47 @@ impl DuckDbStore {
                 }
             }
         }
-        let filter_params: Vec<&dyn ToSql> = filter_values
+        // `q`: every token must match at least one text column (AND).
+        if let Some(search) = &query.search {
+            for token in &search.tokens {
+                where_clause.push_str(if where_clause.is_empty() {
+                    " WHERE "
+                } else {
+                    " AND "
+                });
+                where_clause.push('(');
+                for (index, column) in TEXT_COLUMNS.iter().enumerate() {
+                    if index > 0 {
+                        where_clause.push_str(" OR ");
+                    }
+                    where_clause.push_str(&format!(
+                        "strpos(lower(coalesce({column}, '')), lower(?)) > 0"
+                    ));
+                    filter_values.push(token.clone());
+                }
+                where_clause.push(')');
+            }
+        }
+
+        // Relevance: one point per matched (token, column) pair. Those
+        // placeholders sit in the SELECT list, ahead of the WHERE ones, so
+        // item parameters are assembled in that order; COUNT uses only WHERE.
+        let mut score_sql = String::new();
+        let mut score_values: Vec<String> = Vec::new();
+        if let Some(search) = &query.search {
+            let mut terms = Vec::new();
+            for token in &search.tokens {
+                for column in TEXT_COLUMNS {
+                    terms.push(format!(
+                        "CASE WHEN strpos(lower(coalesce({column}, '')), lower(?)) > 0 THEN 1 ELSE 0 END"
+                    ));
+                    score_values.push(token.clone());
+                }
+            }
+            score_sql = format!(", ({}) AS score", terms.join(" + "));
+        }
+
+        let where_params: Vec<&dyn ToSql> = filter_values
             .iter()
             .map(|v| {
                 let param: &dyn ToSql = v; // `&String` → `&dyn ToSql`
@@ -240,7 +285,7 @@ impl DuckDbStore {
                     detail: format!("count tasks: {e}"),
                 })?;
             let rows = stmt
-                .query_and_then(filter_params.as_slice(), |row| row.get::<_, i64>(0))
+                .query_and_then(where_params.as_slice(), |row| row.get::<_, i64>(0))
                 .map_err(|e| StoreError::Driver {
                     detail: format!("count tasks: {e}"),
                 })?;
@@ -265,7 +310,15 @@ impl DuckDbStore {
         };
         order_by.push_str(&format!("id {tie}"));
 
-        let mut item_params = filter_params;
+        let mut item_values = score_values;
+        item_values.extend(filter_values);
+        let mut item_params: Vec<&dyn ToSql> = item_values
+            .iter()
+            .map(|v| {
+                let param: &dyn ToSql = v;
+                param
+            })
+            .collect();
         item_params.push(&size as &dyn ToSql);
         item_params.push(&offset as &dyn ToSql);
         let mut items = Vec::with_capacity(size as usize);
@@ -274,7 +327,7 @@ impl DuckDbStore {
             // line-continuations here — they swallow indentation and
             // produced glued keywords (`…tasksORDER BY`, `ASCLIMIT`).
             let items_sql = format!(
-                "SELECT {cols} FROM tasks{where_clause} ORDER BY {order_by} LIMIT ? OFFSET ?",
+                "SELECT {cols}{score_sql} FROM tasks{where_clause} ORDER BY {order_by} LIMIT ? OFFSET ?",
                 cols = schema::column_list(),
             );
             let mut stmt = conn.prepare(&items_sql).map_err(|e| StoreError::Driver {

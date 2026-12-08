@@ -1070,3 +1070,84 @@ async fn task_list_rejects_invalid_generic_filters_wire_level() {
         assert_eq!(value["errors"][0]["status"], 400);
     }
 }
+
+/// G9: `q` and `[contains]` work over the real router and backend.
+#[tokio::test]
+async fn task_list_text_search_wire_level() {
+    let temp = tempfile::tempdir().unwrap();
+    let (app, key) = keyed_router(temp.path());
+    for (title, description) in [
+        ("Rotate TLS certificates", "renew now"),
+        ("Rotate weekly", "backup"),
+    ] {
+        let body = serde_json::json!({
+            "data": { "type": "tasks", "attributes": {
+                "title": title, "description": description
+            } }
+        });
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/tasks")
+                    .method("POST")
+                    .header(axum::http::header::AUTHORIZATION, format!("Bearer {key}"))
+                    .header(axum::http::header::CONTENT_TYPE, "application/vnd.api+json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CREATED);
+    }
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/tasks?q=rotate%20tls&filter[title][contains]=CERT")
+                .method("GET")
+                .header(axum::http::header::AUTHORIZATION, format!("Bearer {key}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    let data = value["data"].as_array().unwrap();
+    assert_eq!(data.len(), 1);
+    assert_eq!(data[0]["attributes"]["title"], "Rotate TLS certificates");
+    assert_eq!(value["meta"]["total"], 1);
+}
+
+/// G9: text-search misuse returns a JSON:API `400`.
+#[tokio::test]
+async fn task_list_rejects_invalid_text_search_wire_level() {
+    let temp = tempfile::tempdir().unwrap();
+    let (app, key) = keyed_router(temp.path());
+    for uri in [
+        "/api/v1/tasks?q=",
+        "/api/v1/tasks?sort=score",
+        "/api/v1/tasks?filter[status][contains]=PENDING",
+        "/api/v1/tasks?q=%ZZ",
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(uri)
+                    .method("GET")
+                    .header(axum::http::header::AUTHORIZATION, format!("Bearer {key}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{uri}");
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value["errors"][0]["status"], 400);
+    }
+}

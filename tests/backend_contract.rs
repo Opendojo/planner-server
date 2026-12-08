@@ -22,7 +22,8 @@ use planner_server::domain::{TaskId, TaskPatch};
 use planner_server::store::backend::{TaskQuery, TaskStore};
 use planner_server::store::error::StoreError;
 use planner_server::store::filter::{FilterField, FilterOp, TaskFilter};
-use planner_server::store::sort::TaskSort;
+use planner_server::store::search::TextSearch;
+use planner_server::store::sort::{SortField, SortKey, TaskSort};
 
 /// All backends under test.
 type Backend = DuckDbStore;
@@ -842,6 +843,148 @@ async fn list_priority_range_filters_numeric_values() {
             page.items.iter().map(|t| t.id).collect::<Vec<_>>(),
             vec![middle.id]
         );
+    })
+    .await;
+}
+
+// ── list: text search ────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn list_contains_is_case_insensitive_and_literal() {
+    with_temp_dir(|s, _dir| async move {
+        let draft = |title: &str| planner_server::domain::TaskDraft {
+            title: title.into(),
+            ..Default::default()
+        };
+        let keep = s.create(&draft("Rotate TLS certificates")).await.unwrap();
+        s.create(&draft("rotate weekly")).await.unwrap();
+        let page = s
+            .list(&TaskQuery {
+                filters: vec![TaskFilter::contains(FilterField::Title, "TLS")],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            page.items.iter().map(|t| t.id).collect::<Vec<_>>(),
+            vec![keep.id]
+        );
+
+        let literal = s.create(&draft("100% done")).await.unwrap();
+        s.create(&draft("100X done")).await.unwrap();
+        let page = s
+            .list(&TaskQuery {
+                filters: vec![TaskFilter::contains(FilterField::Title, "100%")],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            page.items.iter().map(|t| t.id).collect::<Vec<_>>(),
+            vec![literal.id]
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn list_q_requires_every_token_across_text_fields() {
+    with_temp_dir(|s, _dir| async move {
+        let draft = |title: &str, description: &str| planner_server::domain::TaskDraft {
+            title: title.into(),
+            description: Some(description.into()),
+            ..Default::default()
+        };
+        let both = s
+            .create(&draft("Rotate", "TLS certificates"))
+            .await
+            .unwrap();
+        let one = s.create(&draft("Rotate", "weekly backup")).await.unwrap();
+        let search = || TextSearch::parse("rotate certificates").unwrap();
+
+        let page = s
+            .list(&TaskQuery {
+                search: Some(search()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            page.items.iter().map(|t| t.id).collect::<Vec<_>>(),
+            vec![both.id]
+        );
+        assert_eq!(page.total, 1);
+
+        let page = s
+            .list(&TaskQuery {
+                search: Some(TextSearch::parse("rotate missing").unwrap()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert!(page.items.is_empty());
+        assert_ne!(one.id, both.id);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn list_q_orders_by_relevance() {
+    with_temp_dir(|s, _dir| async move {
+        let draft = |title: &str, description: &str| planner_server::domain::TaskDraft {
+            title: title.into(),
+            description: Some(description.into()),
+            ..Default::default()
+        };
+        let weaker = s.create(&draft("Report", "unrelated notes")).await.unwrap();
+        let stronger = s.create(&draft("Report", "a full report")).await.unwrap();
+        let page = s
+            .list(&TaskQuery {
+                search: Some(TextSearch::parse("report").unwrap()),
+                sort: TaskSort(vec![SortKey::desc(SortField::Score)]),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            page.items.iter().map(|t| t.id).collect::<Vec<_>>(),
+            vec![stronger.id, weaker.id]
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn list_q_combines_with_filters() {
+    with_temp_dir(|s, _dir| async move {
+        let draft = |title: &str, status: &str| planner_server::domain::TaskDraft {
+            title: title.into(),
+            status: Some(status.into()),
+            ..Default::default()
+        };
+        let keep = s
+            .create(&draft("Rotate certificates", "PENDING"))
+            .await
+            .unwrap();
+        s.create(&draft("Rotate certificates", "COMPLETED"))
+            .await
+            .unwrap();
+        let page = s
+            .list(&TaskQuery {
+                filters: vec![TaskFilter::eq(
+                    FilterField::Status,
+                    TaskStatus::Pending.as_token(),
+                )],
+                search: Some(TextSearch::parse("rotate").unwrap()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            page.items.iter().map(|t| t.id).collect::<Vec<_>>(),
+            vec![keep.id]
+        );
+        assert_eq!(page.total, 1);
     })
     .await;
 }

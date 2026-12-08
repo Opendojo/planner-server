@@ -1,9 +1,10 @@
 //! Strict parsing of `GET /tasks` query strings into validated store queries.
 //!
 //! Supported grammar (JSON:API style, §9):
-//! `filter[field]=value`, `filter[field][in]=a,b`, `[gte]`, `[lt]`, `[none]=true`,
-//! `sort=field,-field`, plus the legacy `status`, `assignee` and `page[]`
-//! aliases. Unknown keys, fields, operators and conflicting filters are `400`.
+//! `filter[field]=value`, `filter[field][in]=a,b`, `[gte]`, `[lt]`,
+//! `[contains]`, `[none]=true`, `q=terms`, `sort=field,-field`, plus the legacy
+//! `status`, `assignee` and `page[]` aliases. Unknown keys, fields, operators
+//! and conflicting filters are `400`.
 
 use std::collections::HashSet;
 
@@ -12,12 +13,34 @@ use crate::domain::validate;
 use crate::store::backend::{MAX_PAGE_SIZE, TaskQuery};
 use crate::store::filter::{FilterField, FilterOp, TaskFilter};
 use crate::store::mapping::to_canonical;
-use crate::store::sort::TaskSort;
+use crate::store::search::TextSearch;
+use crate::store::sort::{SortField, SortKey, TaskSort};
 
 /// Upper bound on filter clauses in one request.
 const MAX_FILTERS: usize = 20;
 /// The prefix and suffix of a `filter[...]` query key.
 const FILTER_PREFIX: &str = "filter[";
+
+/// Decode `%HH` escapes in a query value (no form `+` special case).
+fn decode_percent(raw: &str) -> Result<String, ApiError> {
+    let bad = || ApiError::BadRequest;
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' {
+            let digits = bytes.get(index + 1..index + 3).ok_or_else(bad)?;
+            let high = (digits[0] as char).to_digit(16).ok_or_else(bad)?;
+            let low = (digits[1] as char).to_digit(16).ok_or_else(bad)?;
+            out.push((high * 16 + low) as u8);
+            index += 3;
+        } else {
+            out.push(bytes[index]);
+            index += 1;
+        }
+    }
+    String::from_utf8(out).map_err(|_| bad())
+}
 
 /// Render a raw wire value in the storage form for `field`.
 fn canonical(field: FilterField, raw: &str) -> Result<String, ApiError> {
@@ -86,11 +109,13 @@ pub(crate) fn parse_list_query(raw: Option<&str>) -> Result<TaskQuery, ApiError>
 
     let mut seen_keys = HashSet::new();
     let mut aliased_fields = HashSet::new();
+    let mut sort_seen = false;
     for pair in raw.split('&') {
         let (key, value) = pair
             .split_once('=')
             .map_or((pair, ""), |(key, value)| (key, value));
-        let value = value.trim();
+        let decoded = decode_percent(value)?;
+        let value = decoded.trim();
         if !seen_keys.insert(key) {
             return Err(ApiError::BadRequest); // repeated key is ambiguous
         }
@@ -114,6 +139,10 @@ pub(crate) fn parse_list_query(raw: Option<&str>) -> Result<TaskQuery, ApiError>
             "sort" => {
                 query.sort =
                     TaskSort::parse_spec(value, TaskSort::MAX_KEYS).ok_or(ApiError::BadRequest)?;
+                sort_seen = true;
+            }
+            "q" => {
+                query.search = Some(TextSearch::parse(value).ok_or(ApiError::BadRequest)?);
             }
             "page[size]" => {
                 let size: u32 = value.parse().map_err(|_| ApiError::BadRequest)?;
@@ -141,6 +170,12 @@ pub(crate) fn parse_list_query(raw: Option<&str>) -> Result<TaskQuery, ApiError>
                             .map(|item| canonical(field, item.trim()))
                             .collect::<Result<Vec<_>, _>>()?,
                     ),
+                    "contains" => {
+                        if !field.text() {
+                            return Err(ApiError::BadRequest);
+                        }
+                        FilterOp::Contains(canonical(field, value)?)
+                    }
                     "gte" => {
                         if !field.rangeable() {
                             return Err(ApiError::BadRequest);
@@ -167,6 +202,20 @@ pub(crate) fn parse_list_query(raw: Option<&str>) -> Result<TaskQuery, ApiError>
                 }
             }
             _ => return Err(ApiError::BadRequest),
+        }
+    }
+
+    // Relevance is only defined for a text search. With `q` and no explicit
+    // sort, order by score; otherwise score is the final tie-break.
+    let uses_score = query.sort.0.iter().any(|key| key.field == SortField::Score);
+    if uses_score && query.search.is_none() {
+        return Err(ApiError::BadRequest);
+    }
+    if query.search.is_some() {
+        if !sort_seen {
+            query.sort = TaskSort(vec![SortKey::desc(SortField::Score)]);
+        } else if !uses_score {
+            query.sort.0.push(SortKey::desc(SortField::Score));
         }
     }
 
@@ -323,5 +372,56 @@ mod tests {
         assert_eq!(ok("page[size]=99999").page_size, MAX_PAGE_SIZE);
         assert_eq!(ok("page[number]=0").page, 1);
         bad("page[size]=nope");
+    }
+
+    #[test]
+    fn contains_is_limited_to_text_fields() {
+        let q = ok("filter[title][contains]=REPORT&filter[reason][contains]=vendor");
+        assert_eq!(q.filters.len(), 2);
+        assert!(
+            q.filters
+                .iter()
+                .all(|f| matches!(f.op, FilterOp::Contains(_)))
+        );
+        bad("filter[status][contains]=PENDING");
+        bad("filter[due][contains]=2026");
+        bad("filter[title][contains]=");
+    }
+
+    #[test]
+    fn q_sets_relevance_ordering() {
+        let q = ok("q=Rotate CERTificates");
+        let search = q.search.as_ref().unwrap();
+        assert_eq!(search.tokens, ["rotate", "certificates"]);
+        assert_eq!(q.sort, TaskSort(vec![SortKey::desc(SortField::Score)]));
+
+        let explicit = ok("q=two words&sort=due");
+        assert_eq!(explicit.sort.0.len(), 2);
+        assert_eq!(explicit.sort.0[0].field, SortField::Due);
+        assert_eq!(explicit.sort.0[1].field, SortField::Score);
+    }
+
+    #[test]
+    fn percent_encoded_values_are_decoded() {
+        let q = ok("q=rotate%20certificates&filter[title][contains]=TLS%20cert");
+        assert_eq!(
+            q.search.as_ref().unwrap().tokens,
+            ["rotate", "certificates"]
+        );
+        assert!(
+            q.filters
+                .iter()
+                .any(|f| matches!(&f.op, FilterOp::Contains(v) if v == "TLS cert"))
+        );
+        bad("q=%ZZ");
+        bad("filter[title][contains]=%C3%28");
+    }
+
+    #[test]
+    fn score_requires_q_and_q_is_capped() {
+        bad("sort=score");
+        bad("q=");
+        bad("q=   ");
+        bad(&format!("q={}", "x ".repeat(11)));
     }
 }

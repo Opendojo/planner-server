@@ -104,6 +104,18 @@ impl FilterField {
                 | Self::CompletedAt
         )
     }
+
+    /// Whether the column supports `[contains]` text search (ADR-0022).
+    pub const fn text(self) -> bool {
+        matches!(
+            self,
+            Self::Title
+                | Self::Description
+                | Self::Assignee
+                | Self::Reason
+                | Self::EstimatedDuration
+        )
+    }
 }
 
 /// A validated filter operator and its storage-form value(s).
@@ -117,6 +129,8 @@ pub enum FilterOp {
     Gte(String),
     /// `column < ?`
     Lt(String),
+    /// `strpos(lower(column), lower(?)) > 0` — case-insensitive substring.
+    Contains(String),
     /// `column IS NULL`
     None,
 }
@@ -144,6 +158,14 @@ impl TaskFilter {
         Self {
             field,
             op: FilterOp::In(values.into_iter().collect()),
+        }
+    }
+
+    /// Build a case-insensitive substring filter.
+    pub fn contains(field: FilterField, term: impl Into<String>) -> Self {
+        Self {
+            field,
+            op: FilterOp::Contains(term.into()),
         }
     }
 
@@ -199,6 +221,11 @@ mod tests {
         assert!(!FilterField::Status.rangeable());
         assert!(!FilterField::Status.nullable());
         assert!(!FilterField::Version.nullable());
+        assert!(FilterField::Title.text());
+        assert!(FilterField::Description.text());
+        assert!(FilterField::Reason.text());
+        assert!(!FilterField::Status.text());
+        assert!(!FilterField::Due.text());
     }
 
     #[test]

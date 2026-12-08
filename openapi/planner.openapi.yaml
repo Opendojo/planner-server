@@ -5,7 +5,7 @@ info:
   license:
     name: AGPL-3.0-or-later
     identifier: AGPL-3.0-or-later
-  version: 0.3.0
+  version: 0.4.0
 paths:
   /api/v1/openapi.json:
     get:
@@ -26,7 +26,9 @@ paths:
         `filter[field][gte]` / `[lt]` (half-open, on timestamps, `priority` and
         `version`), and `filter[field][none]=true` on nullable fields. Filters
         combine with AND; `sort` is a comma-separated field list with `-` for
-        descending. `status` and `assignee` remain supported aliases.
+        descending. `filter[text-field][contains]` does a case-insensitive
+        substring match and `q` is an offline multi-term search with relevance
+        ordering (`sort=score`). `status` and `assignee` remain supported aliases.
       operationId: list_task
       parameters:
       - name: status
@@ -38,6 +40,42 @@ paths:
       - name: assignee
         in: query
         description: Legacy alias for filter[assignee]
+        required: false
+        schema:
+          type: string
+      - name: q
+        in: query
+        description: Offline token search; every token must match a text field
+        required: false
+        schema:
+          type: string
+      - name: filter[title][contains]
+        in: query
+        description: Case-insensitive substring in the title
+        required: false
+        schema:
+          type: string
+      - name: filter[description][contains]
+        in: query
+        description: Case-insensitive substring in the description
+        required: false
+        schema:
+          type: string
+      - name: filter[assignee][contains]
+        in: query
+        description: Case-insensitive substring in the assignee
+        required: false
+        schema:
+          type: string
+      - name: filter[reason][contains]
+        in: query
+        description: Case-insensitive substring in the reason
+        required: false
+        schema:
+          type: string
+      - name: filter[estimated_duration][contains]
+        in: query
+        description: Case-insensitive substring in the duration
         required: false
         schema:
           type: string
@@ -95,7 +133,7 @@ paths:
           minimum: 0
       - name: sort
         in: query
-        description: Comma-separated fields, '-' for descending
+        description: Comma-separated fields, '-' for descending; 'score' only with q
         required: false
         schema:
           type: string
