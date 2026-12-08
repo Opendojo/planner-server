@@ -22,10 +22,10 @@ use crate::api::jsonapi::{self, JsonApi};
 use crate::api::openapi::{ErrorDoc, TaskCollectionDoc, TaskDoc, TaskDraftDoc, TaskPatchDoc};
 use crate::api::state::TaskApiState;
 use crate::domain::error::DomainError;
-use crate::domain::status::TaskStatus;
 use crate::domain::{Task, TaskDraft, TaskId, TaskPatch};
-use crate::store::backend::{MAX_PAGE_SIZE, TaskQuery, TaskSort};
 use crate::store::error::StoreError;
+
+use super::query::parse_list_query;
 
 /// The only task resource type accepted by the envelopes (JSON:API `type`).
 const TASK_TYPE: &str = "tasks";
@@ -79,56 +79,6 @@ fn task_etag(task: &Task) -> String {
 /// The task self link — the resource identifier this task answers to.
 fn task_self_link(task: &Task) -> String {
     format!("/api/v1/tasks/{}", task.id)
-}
-
-/// The strict query string of `GET /tasks` — unknown keys are rejected with
-/// `400` (AGENTS.md §9: unknown parameters are never silently ignored).
-#[derive(Debug, Clone, Default)]
-struct TaskListQuery {
-    status: Option<TaskStatus>,
-    assignee: Option<String>,
-    page: u32,
-    page_size: u32,
-    sort: TaskSort,
-}
-
-impl TaskListQuery {
-    /// Parse a raw query string (`key=value&…`) into the filter set.
-    fn parse(raw: Option<&str>) -> Result<Self, ApiError> {
-        let mut query = TaskListQuery::default();
-        if let Some(raw) = raw {
-            for pair in raw.split('&') {
-                let (key, value) = match pair.split_once('=') {
-                    Some((key, value)) => (key, value),
-                    None => (pair, ""),
-                };
-                let value = value.trim().to_string();
-                match key {
-                    "status" => {
-                        let status = TaskStatus::parse(&value).ok_or(ApiError::BadRequest)?;
-                        query.status = Some(status);
-                    }
-                    "assignee" => {
-                        query.assignee = if value.is_empty() { None } else { Some(value) };
-                    }
-                    "sort" => {
-                        let sort = TaskSort::parse(&value).ok_or(ApiError::BadRequest)?;
-                        query.sort = sort;
-                    }
-                    "page[size]" => {
-                        let page_size = value.parse::<u32>().map_err(|_| ApiError::BadRequest)?;
-                        query.page_size = page_size.clamp(1, MAX_PAGE_SIZE);
-                    }
-                    "page[number]" => {
-                        let page = value.parse::<u32>().map_err(|_| ApiError::BadRequest)?;
-                        query.page = if page == 0 { 1 } else { page };
-                    }
-                    _ => return Err(ApiError::BadRequest),
-                }
-            }
-        }
-        Ok(query)
-    }
 }
 
 /// JSON:API create envelope: `{ "data": { "type": "tasks", "attributes": { … } } }`.
@@ -213,14 +163,28 @@ pub async fn create_task(
 }
 
 /// List tasks: `GET /api/v1/tasks` → `200` + a JSON:API collection envelope.
+///
+/// Filters use `filter[field]=value` (exact), `filter[field][in]=a,b`,
+/// `filter[field][gte]` / `[lt]` (half-open, on timestamps, `priority` and
+/// `version`), and `filter[field][none]=true` on nullable fields. Filters
+/// combine with AND; `sort` is a comma-separated field list with `-` for
+/// descending. `status` and `assignee` remain supported aliases.
 #[utoipa::path(
     get,
     path = "/api/v1/tasks",
     tag = "tasks",
     params(
-        ("status" = Option<String>, Query, description = "Filter by canonical status token"),
-        ("assignee" = Option<String>, Query, description = "Filter by assignee"),
-        ("sort" = Option<String>, Query, description = "Ordering token"),
+        ("status" = Option<String>, Query, description = "Legacy alias for filter[status]"),
+        ("assignee" = Option<String>, Query, description = "Legacy alias for filter[assignee]"),
+        ("filter[status]" = Option<String>, Query, description = "Exact status token (case-insensitive)"),
+        ("filter[status][in]" = Option<String>, Query, description = "Comma-separated status tokens (OR)"),
+        ("filter[assignee]" = Option<String>, Query, description = "Exact assignee"),
+        ("filter[due][gte]" = Option<String>, Query, description = "Inclusive RFC 3339 Z lower bound"),
+        ("filter[due][lt]" = Option<String>, Query, description = "Exclusive RFC 3339 Z upper bound"),
+        ("filter[due][none]" = Option<bool>, Query, description = "true = tasks without a due date"),
+        ("filter[priority][gte]" = Option<u8>, Query, description = "Inclusive priority lower bound"),
+        ("filter[priority][lt]" = Option<u8>, Query, description = "Exclusive priority upper bound"),
+        ("sort" = Option<String>, Query, description = "Comma-separated fields, '-' for descending"),
         ("page[number]" = Option<u32>, Query, description = "1-based page number"),
         ("page[size]" = Option<u32>, Query, description = "Page size (clamped)")
     ),
@@ -237,14 +201,7 @@ pub async fn list_task(
     State(task_state): State<TaskApiState>,
     RawQuery(query): RawQuery,
 ) -> Result<Response, ApiError> {
-    let task_list_query = TaskListQuery::parse(query.as_deref())?;
-    let task_query = TaskQuery {
-        status: task_list_query.status,
-        assignee: task_list_query.assignee,
-        page: task_list_query.page,
-        page_size: task_list_query.page_size,
-        sort: task_list_query.sort,
-    };
+    let task_query = parse_list_query(query.as_deref())?;
     let task_page = task_state
         .store
         .list(&task_query)

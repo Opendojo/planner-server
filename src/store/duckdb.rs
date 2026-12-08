@@ -17,8 +17,9 @@ use tokio::sync::Mutex;
 use crate::domain::task::Task;
 use crate::domain::time::now;
 use crate::domain::{TaskDraft, TaskId, TaskPatch};
-use crate::store::backend::{MAX_PAGE_SIZE, TaskPage, TaskQuery, TaskSort, TaskStore};
+use crate::store::backend::{MAX_PAGE_SIZE, TaskPage, TaskQuery, TaskStore};
 use crate::store::error::StoreError;
+use crate::store::filter::FilterOp;
 use crate::store::mapping::{TaskRow, id_bytes, row_from_task, task_from_row};
 use crate::store::schema::{self, Dialect};
 
@@ -180,22 +181,48 @@ impl DuckDbStore {
         let size = query.page_size.clamp(1, MAX_PAGE_SIZE) as i64;
         let offset = (query.page.max(1) as i64 - 1) * size;
 
-        // Filters (exact match, parameterized — no string-interpolated input).
+        // Filters are validated upstream; only our own column names and
+        // operator keywords enter the SQL text, values are always bound.
         let mut where_clause = String::new();
         let mut filter_values: Vec<String> = Vec::new();
-        for (column, value) in [
-            ("status", query.status.map(|s| s.as_token().to_string())),
-            ("assignee", query.assignee.clone()),
-        ] {
-            if let Some(value) = value {
-                where_clause.push_str(if where_clause.is_empty() {
-                    " WHERE "
-                } else {
-                    " AND "
-                });
-                where_clause.push_str(column);
-                where_clause.push_str(" = ?");
-                filter_values.push(value);
+        for filter in &query.filters {
+            where_clause.push_str(if where_clause.is_empty() {
+                " WHERE "
+            } else {
+                " AND "
+            });
+            let column = filter.field.as_column();
+            match &filter.op {
+                FilterOp::Eq(value) => {
+                    where_clause.push_str(column);
+                    where_clause.push_str(" = ?");
+                    filter_values.push(value.clone());
+                }
+                FilterOp::In(values) => {
+                    if values.is_empty() {
+                        where_clause.push_str("1 = 0");
+                    } else {
+                        where_clause.push_str(column);
+                        where_clause.push_str(" IN (");
+                        where_clause.push_str(&vec!["?"; values.len()].join(", "));
+                        where_clause.push(')');
+                        filter_values.extend(values.iter().cloned());
+                    }
+                }
+                FilterOp::Gte(value) => {
+                    where_clause.push_str(column);
+                    where_clause.push_str(" >= ?");
+                    filter_values.push(value.clone());
+                }
+                FilterOp::Lt(value) => {
+                    where_clause.push_str(column);
+                    where_clause.push_str(" < ?");
+                    filter_values.push(value.clone());
+                }
+                FilterOp::None => {
+                    where_clause.push_str(column);
+                    where_clause.push_str(" IS NULL");
+                }
             }
         }
         let filter_params: Vec<&dyn ToSql> = filter_values
@@ -220,10 +247,24 @@ impl DuckDbStore {
             rows.into_iter().next().transpose()?.unwrap_or(0)
         };
 
-        let direction = match query.sort {
-            TaskSort::NewestFirst => "DESC",
-            TaskSort::OldestFirst => "ASC",
+        // Sort fields come from a closed whitelist; NULLs always sort last,
+        // and the id tie-break preserves the original direction for legacy
+        // `created_at` / `-created_at` sorts.
+        let mut order_by = String::new();
+        for key in &query.sort.0 {
+            let direction = if key.descending { "DESC" } else { "ASC" };
+            order_by.push_str(&format!(
+                "{} {direction} NULLS LAST, ",
+                key.field.as_column()
+            ));
+        }
+        let tie = if query.sort.tie_descending() {
+            "DESC"
+        } else {
+            "ASC"
         };
+        order_by.push_str(&format!("id {tie}"));
+
         let mut item_params = filter_params;
         item_params.push(&size as &dyn ToSql);
         item_params.push(&offset as &dyn ToSql);
@@ -233,7 +274,7 @@ impl DuckDbStore {
             // line-continuations here — they swallow indentation and
             // produced glued keywords (`…tasksORDER BY`, `ASCLIMIT`).
             let items_sql = format!(
-                "SELECT {cols} FROM tasks{where_clause} ORDER BY created_at {direction}, id {direction} LIMIT ? OFFSET ?",
+                "SELECT {cols} FROM tasks{where_clause} ORDER BY {order_by} LIMIT ? OFFSET ?",
                 cols = schema::column_list(),
             );
             let mut stmt = conn.prepare(&items_sql).map_err(|e| StoreError::Driver {

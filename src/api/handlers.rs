@@ -2,4 +2,5 @@
 //! routes they sit behind.
 
 pub mod health;
+mod query;
 pub mod tasks;

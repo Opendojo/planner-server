@@ -68,6 +68,8 @@ planner-server/                  ← single Cargo package (library + binary)
 │   ├── store.rs
 │   ├── store/
 │   │   ├── backend.rs           TaskStore trait + TaskQuery / TaskPage
+│   │   ├── filter.rs            validated filter fields / operators
+│   │   ├── sort.rs              validated sort keys
 │   │   ├── schema.rs            shared column schema (parquet + SQL)
 │   │   ├── duckdb.rs            DuckDbStore — default backend
 │   │   ├── postgres.rs          PgStore — cargo feature "postgres" (stub)
@@ -83,7 +85,8 @@ planner-server/                  ← single Cargo package (library + binary)
 │   │   ├── handlers.rs          ← pub mod tasks, health
 │   │   └── handlers/
 │   │       ├── tasks.rs
-│   │       └── health.rs
+│   │       ├── health.rs
+│   │       └── query.rs          strict list-query parser
 │   └── config.rs                ← LEAF: no in-repo dependencies
 │       └── config/
 │           ├── server.rs        PlannerConfig (env, addr, TLS, DSN, exposure, …)
@@ -237,6 +240,11 @@ Routes (full table: [README §API overview](README.md#api-overview)):
   `412`.
 - Status changes validate against the §7 graph → `409` on an illegal edge;
   `reason` is optional.
+- List filters use the closed `filter[field][op]` grammar from
+  [ADR-0021](docs/adr/0021-generic-list-filters.md): exact/`in` on whitelisted
+  columns, half-open `[gte]`/`[lt]` ranges on numbers/timestamps (RFC 3339
+  `Z`), `[none]` for `NULL`; filters are ANDed, `sort` is an ordered field
+  list with an `id` tie-break. Legacy `status` / `assignee` aliases stay.
 - Unknown query parameters / JSON fields → `400` (never silently ignored).
 - All 4xx/5xx bodies are JSON:API `errors`; 5xx details are generic
   (“Internal error”) — specifics go to logs, never to the client.

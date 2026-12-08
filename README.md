@@ -399,6 +399,37 @@ curl -sS -X POST http://127.0.0.1:8080/api/v1/tasks \
   -d '{"data":{"type":"tasks","attributes":{"title":"Rotate TLS certificates"}}}'
 ```
 
+### Filtering and sorting lists
+
+`GET /api/v1/tasks` accepts caller-controlled filters on the stored fields
+([ADR-0021](docs/adr/0021-generic-list-filters.md)). Use `curl -g` so brackets
+are not treated as shell globs.
+
+| Query key | Meaning |
+|---|---|
+| `filter[field]=value` | exact match (case-sensitive for text) |
+| `filter[field][in]=a,b` | any of the listed values |
+| `filter[field][gte]` / `filter[field][lt]` | half-open range (`due`, the other timestamps, `priority`, `version`) |
+| `filter[field][none]=true` | only tasks where the column is `NULL` |
+| `sort=field,-field` | up to three keys, `-` = descending; nulls last |
+| `page[number]`, `page[size]` | JSON:API pagination (default 100, max 1000) |
+
+Filters combine with AND; timestamp bounds are RFC 3339 with a `Z` suffix.
+`status` and `assignee` remain accepted as aliases. Unknown or conflicting
+parameters return `400`. `meta.total` counts the whole filtered set, not just
+the current page.
+
+```bash
+BASE=http://127.0.0.1:8080
+AUTH="Authorization: Bearer $(cat /etc/planner/ci.key)"
+
+# undated tasks assigned to ada
+curl -gfsS "$BASE/api/v1/tasks?filter[assignee]=ada&filter[due][none]=true&sort=due" -H "$AUTH"
+
+# active tasks due in a caller-chosen UTC window
+curl -gfsS "$BASE/api/v1/tasks?filter[status][in]=PENDING,NEEDS-ACTION,IN-PROCESS&filter[due][gte]=2026-12-08T22:00:00Z&filter[due][lt]=2026-12-15T22:00:00Z&sort=due,-created_at" -H "$AUTH"
+```
+
 ## Data model
 
 A task has a server-generated UUIDv7 `id`, a required `title`, optional

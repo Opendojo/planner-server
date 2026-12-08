@@ -9,9 +9,10 @@
 //! observed (the `ETag`) and a mismatch yields
 //! [`StoreError::VersionConflict`].
 
-use crate::domain::status::TaskStatus;
 use crate::domain::{Task, TaskDraft, TaskId, TaskPatch};
 use crate::store::error::StoreError;
+use crate::store::filter::TaskFilter;
+use crate::store::sort::TaskSort;
 
 /// Default number of items per listing page.
 pub const DEFAULT_PAGE_SIZE: u32 = 100;
@@ -21,59 +22,23 @@ pub const MAX_PAGE_SIZE: u32 = 1000;
 /// List filters and pagination (AGENTS.md §9; JSON:API `page[]`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TaskQuery {
-    /// Match by lifecycle status (`None` = no filter).
-    pub status: Option<TaskStatus>,
-    /// Match by assignee (exact, case-sensitive; `None` = no filter).
-    /// Surrounding whitespace is ignored; a blank value is treated as
-    /// `None` (the API layer rejects blanks).
-    pub assignee: Option<String>,
+    /// Validated filters, combined with AND (see [`TaskFilter`]).
+    pub filters: Vec<TaskFilter>,
     /// 1-based page number; `0` is normalized to `1` by backends.
     pub page: u32,
     /// Items per page; clamped to `1..=MAX_PAGE_SIZE` by backends.
     pub page_size: u32,
-    /// Ordering.
+    /// Ordered sort keys; an `id` tie-break is appended by backends.
     pub sort: TaskSort,
 }
 
 impl Default for TaskQuery {
     fn default() -> Self {
         Self {
-            status: None,
-            assignee: None,
+            filters: Vec::new(),
             page: 1,
             page_size: DEFAULT_PAGE_SIZE,
             sort: TaskSort::default(),
-        }
-    }
-}
-
-/// Ordering of a listing: by creation time, tie-broken by id (both are
-/// fixed at creation; UUIDv7 ids encode creation time in their prefix).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TaskSort {
-    /// Oldest created first — the default (`sort=created_at`).
-    #[default]
-    OldestFirst,
-    /// Newest created first (`sort=-created_at`).
-    NewestFirst,
-}
-
-impl TaskSort {
-    /// Parse a JSON:API `sort` token (case-insensitive); `None` if it is
-    /// not `created_at` / `-created_at`.
-    pub fn parse(token: &str) -> Option<Self> {
-        match token.trim().to_ascii_lowercase().as_str() {
-            "created_at" => Some(Self::OldestFirst),
-            "-created_at" => Some(Self::NewestFirst),
-            _ => None,
-        }
-    }
-
-    /// The canonical wire token (for OpenAPI generation).
-    pub const fn as_token(self) -> &'static str {
-        match self {
-            Self::OldestFirst => "created_at",
-            Self::NewestFirst => "-created_at",
         }
     }
 }
@@ -143,20 +108,13 @@ mod tests {
         assert_eq!(q.page, 1);
         assert_eq!(q.page_size, DEFAULT_PAGE_SIZE);
         assert_eq!(q.sort, TaskSort::default());
-        assert!(q.status.is_none());
-        assert!(q.assignee.is_none());
+        assert!(q.filters.is_empty());
     }
 
     #[test]
-    fn sort_tokens_are_case_insensitive_and_strict() {
-        assert_eq!(TaskSort::parse("created_at"), Some(TaskSort::OldestFirst));
-        assert_eq!(
-            TaskSort::parse("  -CREATED_AT "),
-            Some(TaskSort::NewestFirst)
-        );
-        assert_eq!(TaskSort::parse("title"), None);
-        assert_eq!(TaskSort::parse(""), None);
-        assert_eq!(TaskSort::OldestFirst.as_token(), "created_at");
-        assert_eq!(TaskSort::NewestFirst.as_token(), "-created_at");
+    fn legacy_sort_tokens_still_parse() {
+        assert_eq!(TaskSort::parse("created_at"), Some(TaskSort::default()));
+        assert!(TaskSort::parse("title").is_none());
+        assert!(TaskSort::parse("").is_none());
     }
 }

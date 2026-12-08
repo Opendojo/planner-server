@@ -11,6 +11,21 @@ the `vX.Y.Z` git tag always match.
 Binding rules: [AGENTS.md §14](AGENTS.md#14-changelog) and
 [ADR-0012](docs/adr/0012-changelog-dated-sections.md).
 
+## Release [0.3.0] - 2026-12-08
+
+### [0.3.0] 2026-12-08 - Add generic filtering and sorting to task lists
+
+- Added a closed JSON:API query grammar: `filter[field]=value`,
+  `filter[field][in]=a,b`, half-open `[gte]`/`[lt]` ranges on timestamps,
+  `priority` and `version`, and `[none]` for nullable fields (ADR-0021).
+- Callers can now frame tasks by an explicit UTC window (RFC 3339 `Z`) and find
+  tasks with no due date; `status` and `assignee` remain supported aliases.
+- `sort` now accepts up to three whitelisted fields with an `id` tie-break and
+  `NULLS LAST`; the default ordering is unchanged. Legacy `created_at` tokens
+  still work, so this is not a breaking change.
+- Extended unit, backend-contract and wire-level tests for every operator,
+  boundary and null case; regenerated the OpenAPI contract.
+
 ## Release [0.2.1] - 2026-12-06
 
 ### [0.2.1] 2026-12-06 - Upgrade the pinned toolchain to Rust 1.100.1
