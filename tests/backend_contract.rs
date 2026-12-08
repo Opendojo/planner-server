@@ -19,8 +19,10 @@
 use planner_server::domain::status::{Substate, TaskStatus};
 use planner_server::domain::time::Rfc3339Z;
 use planner_server::domain::{TaskId, TaskPatch};
-use planner_server::store::backend::{TaskQuery, TaskSort, TaskStore};
+use planner_server::store::backend::{TaskQuery, TaskStore};
 use planner_server::store::error::StoreError;
+use planner_server::store::filter::{FilterField, FilterOp, TaskFilter};
+use planner_server::store::sort::TaskSort;
 
 /// All backends under test.
 type Backend = DuckDbStore;
@@ -431,7 +433,7 @@ async fn list_oldest_first_ordering() {
         let b = s.create(&helpers::draft("b")).await.unwrap();
         let page = s
             .list(&TaskQuery {
-                sort: TaskSort::OldestFirst,
+                sort: TaskSort::default(),
                 ..Default::default()
             })
             .await
@@ -455,7 +457,7 @@ async fn list_ordering_is_deterministic_across_calls() {
             );
         }
         let query = TaskQuery {
-            sort: TaskSort::NewestFirst,
+            sort: TaskSort::parse("-created_at").unwrap(),
             ..Default::default()
         };
         let p1 = s.list(&query).await.unwrap();
@@ -588,7 +590,10 @@ async fn list_status_filter() {
         .unwrap();
         let page = s
             .list(&TaskQuery {
-                status: Some(TaskStatus::Pending),
+                filters: vec![TaskFilter::eq(
+                    FilterField::Status,
+                    TaskStatus::Pending.as_token(),
+                )],
                 ..Default::default()
             })
             .await
@@ -620,7 +625,7 @@ async fn list_assignee_filter() {
         s.create(&helpers::draft("nobody")).await.unwrap();
         let page = s
             .list(&TaskQuery {
-                assignee: Some("ada".into()),
+                filters: vec![TaskFilter::eq(FilterField::Assignee, "ada")],
                 ..Default::default()
             })
             .await
@@ -643,12 +648,200 @@ async fn list_total_counts_filtered_set() {
         assert_eq!(s.list(&TaskQuery::default()).await.unwrap().total, 5);
         let filtered = s
             .list(&TaskQuery {
-                status: Some(TaskStatus::NeedsAction),
+                filters: vec![TaskFilter::eq(
+                    FilterField::Status,
+                    TaskStatus::NeedsAction.as_token(),
+                )],
                 ..Default::default()
             })
             .await
             .unwrap();
         assert_eq!(filtered.total, 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn list_due_range_is_half_open() {
+    with_temp_dir(|s, _dir| async move {
+        let draft = |title: &str, due: &str| planner_server::domain::TaskDraft {
+            title: title.into(),
+            due: Some(due.into()),
+            ..Default::default()
+        };
+        let before = s
+            .create(&draft("before", "2026-12-09T09:00:00Z"))
+            .await
+            .unwrap();
+        let inside = s
+            .create(&draft("inside", "2026-12-10T09:00:00Z"))
+            .await
+            .unwrap();
+        let at_end = s
+            .create(&draft("end", "2026-12-11T09:00:00Z"))
+            .await
+            .unwrap();
+        let page = s
+            .list(&TaskQuery {
+                filters: vec![
+                    TaskFilter {
+                        field: FilterField::Due,
+                        op: FilterOp::Gte(planner_server::store::mapping::to_canonical(
+                            &helpers::instant("2026-12-10T09:00:00Z"),
+                        )),
+                    },
+                    TaskFilter {
+                        field: FilterField::Due,
+                        op: FilterOp::Lt(planner_server::store::mapping::to_canonical(
+                            &helpers::instant("2026-12-11T09:00:00Z"),
+                        )),
+                    },
+                ],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            page.items.iter().map(|t| t.id).collect::<Vec<_>>(),
+            vec![inside.id]
+        );
+        assert_eq!(page.total, 1);
+        assert_ne!(before.id, inside.id);
+        assert_ne!(at_end.id, inside.id);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn list_due_none_matches_only_undated_tasks() {
+    with_temp_dir(|s, _dir| async move {
+        let undated = s.create(&helpers::draft("undated")).await.unwrap();
+        let dated = s
+            .create(&planner_server::domain::TaskDraft {
+                title: "dated".into(),
+                due: Some("2026-12-10T09:00:00Z".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        let page = s
+            .list(&TaskQuery {
+                filters: vec![TaskFilter::none(FilterField::Due)],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            page.items.iter().map(|t| t.id).collect::<Vec<_>>(),
+            vec![undated.id]
+        );
+        assert_eq!(page.total, 1);
+        assert_ne!(dated.id, undated.id);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn list_in_and_assignee_filters_are_anded() {
+    with_temp_dir(|s, _dir| async move {
+        let draft = |title: &str, status: &str, assignee: &str| planner_server::domain::TaskDraft {
+            title: title.into(),
+            status: Some(status.into()),
+            assignee: Some(assignee.into()),
+            ..Default::default()
+        };
+        let keep = s.create(&draft("keep", "PENDING", "ada")).await.unwrap();
+        s.create(&draft("other status", "NEEDS-ACTION", "ada"))
+            .await
+            .unwrap();
+        s.create(&draft("other person", "PENDING", "linus"))
+            .await
+            .unwrap();
+        let page = s
+            .list(&TaskQuery {
+                filters: vec![
+                    TaskFilter::in_values(
+                        FilterField::Status,
+                        ["PENDING", "IN-PROCESS"].map(str::to_string),
+                    ),
+                    TaskFilter::eq(FilterField::Assignee, "ada"),
+                ],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            page.items.iter().map(|t| t.id).collect::<Vec<_>>(),
+            vec![keep.id]
+        );
+        assert_eq!(page.total, 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn list_sort_by_due_puts_nulls_last() {
+    with_temp_dir(|s, _dir| async move {
+        let draft = |title: &str, due: Option<&str>| planner_server::domain::TaskDraft {
+            title: title.into(),
+            due: due.map(str::to_string),
+            ..Default::default()
+        };
+        let late = s
+            .create(&draft("late", Some("2026-12-12T09:00:00Z")))
+            .await
+            .unwrap();
+        let undated = s.create(&draft("undated", None)).await.unwrap();
+        let early = s
+            .create(&draft("early", Some("2026-12-10T09:00:00Z")))
+            .await
+            .unwrap();
+        let page = s
+            .list(&TaskQuery {
+                sort: TaskSort::parse_spec("due", 3).unwrap(),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            page.items.iter().map(|t| t.id).collect::<Vec<_>>(),
+            vec![early.id, late.id, undated.id]
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn list_priority_range_filters_numeric_values() {
+    with_temp_dir(|s, _dir| async move {
+        let draft = |title: &str, priority: u8| planner_server::domain::TaskDraft {
+            title: title.into(),
+            priority: Some(priority),
+            ..Default::default()
+        };
+        s.create(&draft("low", 1)).await.unwrap();
+        let middle = s.create(&draft("middle", 5)).await.unwrap();
+        s.create(&draft("high", 9)).await.unwrap();
+        let page = s
+            .list(&TaskQuery {
+                filters: vec![
+                    TaskFilter {
+                        field: FilterField::Priority,
+                        op: FilterOp::Gte("3".into()),
+                    },
+                    TaskFilter {
+                        field: FilterField::Priority,
+                        op: FilterOp::Lt("9".into()),
+                    },
+                ],
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            page.items.iter().map(|t| t.id).collect::<Vec<_>>(),
+            vec![middle.id]
+        );
     })
     .await;
 }

@@ -1,6 +1,6 @@
 [package]
 name = "planner-server"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.100.1"
 description = "Standards-first HTTP API server for planned tasks (JSON:API 1.1, DuckDB + Parquet default storage)"

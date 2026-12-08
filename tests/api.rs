@@ -964,3 +964,109 @@ async fn readiness_fails_when_the_store_is_unavailable() {
     let value: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(value["status"], "not ready");
 }
+
+/// A router with a single `write`-scoped key, for list-query tests.
+fn keyed_router(temp: &std::path::Path) -> (Router, String) {
+    let mut keys = KeysFile::new_empty();
+    let plaintext = KeysFile::generate_plaintext();
+    keys.add(
+        "ci",
+        vec![Scope::Write],
+        "2026-12-04T00:00:00Z".to_string(),
+        &plaintext,
+    )
+    .unwrap();
+    let state = TaskApiState::with_backend(
+        keys,
+        RateLimiter::new(50.0, 100.0),
+        Arc::new(DuckDbStore::new(&temp.join("tasks.parquet")).unwrap()),
+        Arc::new(AuditLog::new(temp)),
+    );
+    (router_with_state(state), plaintext)
+}
+
+/// G9: generic filters are applied over the real router and backend.
+#[tokio::test]
+async fn task_list_applies_generic_filters_wire_level() {
+    let temp = tempfile::tempdir().unwrap();
+    let (app, key) = keyed_router(temp.path());
+    for (title, due) in [("dated", Some("2026-12-10T09:00:00Z")), ("undated", None)] {
+        let mut attributes = serde_json::json!({ "title": title, "assignee": "ada" });
+        if let Some(due) = due {
+            attributes["due"] = serde_json::json!(due);
+        }
+        let body = serde_json::json!({
+            "data": { "type": "tasks", "attributes": attributes }
+        });
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/tasks")
+                    .method("POST")
+                    .header(axum::http::header::AUTHORIZATION, format!("Bearer {key}"))
+                    .header(axum::http::header::CONTENT_TYPE, "application/vnd.api+json")
+                    .body(Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CREATED);
+    }
+
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/tasks?filter[assignee]=ada&filter[due][none]=true&sort=due")
+                .method("GET")
+                .header(axum::http::header::AUTHORIZATION, format!("Bearer {key}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let content_type = response
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    assert_eq!(content_type, "application/vnd.api+json");
+    let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    let data = value["data"].as_array().unwrap();
+    assert_eq!(data.len(), 1);
+    assert_eq!(data[0]["attributes"]["title"], "undated");
+    assert_eq!(value["meta"]["total"], 1);
+}
+
+/// G9: malformed and conflicting filters fail with a JSON:API `400`.
+#[tokio::test]
+async fn task_list_rejects_invalid_generic_filters_wire_level() {
+    let temp = tempfile::tempdir().unwrap();
+    let (app, key) = keyed_router(temp.path());
+    for uri in [
+        "/api/v1/tasks?filter[due][gte]=yesterday",
+        "/api/v1/tasks?status=PENDING&filter[status]=PENDING",
+        "/api/v1/tasks?filter[status][wat]=x",
+        "/api/v1/tasks?filter[due][none]=true&filter[due][gte]=2026-12-10T09:00:00Z",
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(uri)
+                    .method("GET")
+                    .header(axum::http::header::AUTHORIZATION, format!("Bearer {key}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{uri}");
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let value: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value["errors"][0]["status"], 400);
+    }
+}

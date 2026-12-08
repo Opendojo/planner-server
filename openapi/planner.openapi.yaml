@@ -5,7 +5,7 @@ info:
   license:
     name: AGPL-3.0-or-later
     identifier: AGPL-3.0-or-later
-  version: 0.2.1
+  version: 0.3.0
 paths:
   /api/v1/openapi.json:
     get:
@@ -21,23 +21,81 @@ paths:
       tags:
       - tasks
       summary: 'List tasks: `GET /api/v1/tasks` → `200` + a JSON:API collection envelope.'
+      description: |-
+        Filters use `filter[field]=value` (exact), `filter[field][in]=a,b`,
+        `filter[field][gte]` / `[lt]` (half-open, on timestamps, `priority` and
+        `version`), and `filter[field][none]=true` on nullable fields. Filters
+        combine with AND; `sort` is a comma-separated field list with `-` for
+        descending. `status` and `assignee` remain supported aliases.
       operationId: list_task
       parameters:
       - name: status
         in: query
-        description: Filter by canonical status token
+        description: Legacy alias for filter[status]
         required: false
         schema:
           type: string
       - name: assignee
         in: query
-        description: Filter by assignee
+        description: Legacy alias for filter[assignee]
         required: false
         schema:
           type: string
+      - name: filter[status]
+        in: query
+        description: Exact status token (case-insensitive)
+        required: false
+        schema:
+          type: string
+      - name: filter[status][in]
+        in: query
+        description: Comma-separated status tokens (OR)
+        required: false
+        schema:
+          type: string
+      - name: filter[assignee]
+        in: query
+        description: Exact assignee
+        required: false
+        schema:
+          type: string
+      - name: filter[due][gte]
+        in: query
+        description: Inclusive RFC 3339 Z lower bound
+        required: false
+        schema:
+          type: string
+      - name: filter[due][lt]
+        in: query
+        description: Exclusive RFC 3339 Z upper bound
+        required: false
+        schema:
+          type: string
+      - name: filter[due][none]
+        in: query
+        description: true = tasks without a due date
+        required: false
+        schema:
+          type: boolean
+      - name: filter[priority][gte]
+        in: query
+        description: Inclusive priority lower bound
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      - name: filter[priority][lt]
+        in: query
+        description: Exclusive priority upper bound
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
       - name: sort
         in: query
-        description: Ordering token
+        description: Comma-separated fields, '-' for descending
         required: false
         schema:
           type: string
