@@ -69,6 +69,7 @@ planner-server/                  ← single Cargo package (library + binary)
 │   ├── store/
 │   │   ├── backend.rs           TaskStore trait + TaskQuery / TaskPage
 │   │   ├── filter.rs            validated filter fields / operators
+│   │   ├── search.rs            offline token search (q) + caps
 │   │   ├── sort.rs              validated sort keys
 │   │   ├── schema.rs            shared column schema (parquet + SQL)
 │   │   ├── duckdb.rs            DuckDbStore — default backend
@@ -245,6 +246,9 @@ Routes (full table: [README §API overview](README.md#api-overview)):
   columns, half-open `[gte]`/`[lt]` ranges on numbers/timestamps (RFC 3339
   `Z`), `[none]` for `NULL`; filters are ANDed, `sort` is an ordered field
   list with an `id` tie-break. Legacy `status` / `assignee` aliases stay.
+- Text search uses `[contains]` on individual text fields and `q` for
+  offline multi-term search across text fields, with relevance ordering
+  ([ADR-0022](docs/adr/0022-offline-text-search.md)); no extension or network.
 - Unknown query parameters / JSON fields → `400` (never silently ignored).
 - All 4xx/5xx bodies are JSON:API `errors`; 5xx details are generic
   (“Internal error”) — specifics go to logs, never to the client.

@@ -29,6 +29,8 @@ pub enum SortField {
     CompletedAt,
     /// Server-generated UUIDv7 id.
     Id,
+    /// Relevance score from `q` (only valid with a text search).
+    Score,
 }
 
 impl SortField {
@@ -46,6 +48,7 @@ impl SortField {
             Self::UpdatedAt => "updated_at",
             Self::CompletedAt => "completed_at",
             Self::Id => "id",
+            Self::Score => "score",
         }
     }
 
@@ -63,6 +66,7 @@ impl SortField {
             "updated_at" => Some(Self::UpdatedAt),
             "completed_at" => Some(Self::CompletedAt),
             "id" => Some(Self::Id),
+            "score" => Some(Self::Score),
             _ => None,
         }
     }
@@ -202,6 +206,7 @@ mod tests {
             SortField::UpdatedAt,
             SortField::CompletedAt,
             SortField::Id,
+            SortField::Score,
         ] {
             assert_eq!(SortField::parse(field.as_column()), Some(field));
         }

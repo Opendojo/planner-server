@@ -411,6 +411,8 @@ are not treated as shell globs.
 | `filter[field][in]=a,b` | any of the listed values |
 | `filter[field][gte]` / `filter[field][lt]` | half-open range (`due`, the other timestamps, `priority`, `version`) |
 | `filter[field][none]=true` | only tasks where the column is `NULL` |
+| `filter[field][contains]=term` | case-insensitive substring on a text field |
+| `q=term1 term2` | offline multi-term search across title, description, assignee and reason |
 | `sort=field,-field` | up to three keys, `-` = descending; nulls last |
 | `page[number]`, `page[size]` | JSON:API pagination (default 100, max 1000) |
 
@@ -428,7 +430,18 @@ curl -gfsS "$BASE/api/v1/tasks?filter[assignee]=ada&filter[due][none]=true&sort=
 
 # active tasks due in a caller-chosen UTC window
 curl -gfsS "$BASE/api/v1/tasks?filter[status][in]=PENDING,NEEDS-ACTION,IN-PROCESS&filter[due][gte]=2026-12-08T22:00:00Z&filter[due][lt]=2026-12-15T22:00:00Z&sort=due,-created_at" -H "$AUTH"
+
+# case-insensitive substring in one field
+curl -gfsS "$BASE/api/v1/tasks?filter[title][contains]=cert" -H "$AUTH"
+
+# every token must match somewhere in title/description/assignee/reason;
+# results are ordered by relevance unless an explicit sort is given
+curl -gfsS "$BASE/api/v1/tasks?q=rotate%20certificates&sort=score" -H "$AUTH"
 ```
+
+Text search needs no DuckDB extension and no network (ADR-0022). `q` accepts
+at most 10 tokens of 64 characters each and a 256-character query; `score`
+counts how many (token, field) pairs matched.
 
 ## Data model
 

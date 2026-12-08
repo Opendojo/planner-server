@@ -12,6 +12,7 @@
 use crate::domain::{Task, TaskDraft, TaskId, TaskPatch};
 use crate::store::error::StoreError;
 use crate::store::filter::TaskFilter;
+use crate::store::search::TextSearch;
 use crate::store::sort::TaskSort;
 
 /// Default number of items per listing page.
@@ -24,6 +25,8 @@ pub const MAX_PAGE_SIZE: u32 = 1000;
 pub struct TaskQuery {
     /// Validated filters, combined with AND (see [`TaskFilter`]).
     pub filters: Vec<TaskFilter>,
+    /// Optional offline token search across text columns (ADR-0022).
+    pub search: Option<TextSearch>,
     /// 1-based page number; `0` is normalized to `1` by backends.
     pub page: u32,
     /// Items per page; clamped to `1..=MAX_PAGE_SIZE` by backends.
@@ -36,6 +39,7 @@ impl Default for TaskQuery {
     fn default() -> Self {
         Self {
             filters: Vec::new(),
+            search: None,
             page: 1,
             page_size: DEFAULT_PAGE_SIZE,
             sort: TaskSort::default(),
@@ -109,6 +113,7 @@ mod tests {
         assert_eq!(q.page_size, DEFAULT_PAGE_SIZE);
         assert_eq!(q.sort, TaskSort::default());
         assert!(q.filters.is_empty());
+        assert!(q.search.is_none());
     }
 
     #[test]

@@ -11,6 +11,19 @@ the `vX.Y.Z` git tag always match.
 Binding rules: [AGENTS.md §14](AGENTS.md#14-changelog) and
 [ADR-0012](docs/adr/0012-changelog-dated-sections.md).
 
+## Release [0.4.0] - 2026-12-09
+
+### [0.4.0] 2026-12-09 - Add offline text search to task lists
+
+- Added `filter[field][contains]=term`: a case-insensitive substring match on
+  `title`, `description`, `assignee`, `reason` and `estimated_duration`.
+- Added `q=term1 term2`: offline multi-term search across the free-form text
+  fields with a relevance score used for ordering (`sort=score`, ADR-0022).
+- Both forms are plain parameterized SQL — no DuckDB extension, index,
+  migration or network access — and combine with the ADR-0021 filters.
+- Extended unit, backend-contract and wire-level tests; regenerated the
+  OpenAPI contract.
+
 ## Release [0.3.0] - 2026-12-08
 
 ### [0.3.0] 2026-12-08 - Add generic filtering and sorting to task lists
